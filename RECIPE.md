@@ -47,7 +47,8 @@ Left-click still expands folders and previews files inside Herdr.
   marked `files-open-with` in `main.js`.
 - The menu is the same mod opened as a popup:
   `openOverlay({ mod: "files-open-with", kind: "popup", at: "pointer", width: 240, height, props: { menu: { path, dir, on } } })`.
-  `init` sees `props.menu` and builds the menu instead of the panel; it
+  `init` reads `props().menu` (Herdr props come from `props()`, not
+  from `init`'s first argument) and builds the menu instead of the panel; it
   closes itself with `closeOverlay(props().overlay)`.
 - Rows get `.on_mouse_down("right", …)` with `cx.stop_propagation()`.
 - `exec(cmd, args, { timeout: 15000 })` locally (never with `on`),
@@ -76,7 +77,8 @@ Left-click still expands folders and previews files inside Herdr.
   `/select,` with paths containing commas or quotes is untested.
 - Linux: needs `xdg-open` (xdg-utils). Reveal opens the parent folder; it
   cannot select the item.
-- `herdr-app check` renders only the panel, not the menu.
+- `herdr-app check` renders only the panel, not the menu: it has no overlay
+  props, so test the menu by right-clicking in the app.
 
 **Done when:**
 

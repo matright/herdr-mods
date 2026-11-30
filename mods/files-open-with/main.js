@@ -172,7 +172,9 @@ async function directory(path, on) {
 export default class Files extends View {
   init(_props, cx) {
     // files-open-with: opened as the row menu popup, not as the panel.
-    if (_props?.menu) { this.fileMenu = new FileMenu(_props.menu, cx); return; }
+    // Herdr props come from props(), not init's first argument (gpui-shell's own props).
+    const menu = props()?.menu;
+    if (menu) { this.fileMenu = new FileMenu(menu, cx); return; }
     this.saved = new Map();
     this.entries = new Map(); this.folders = new Set(); this.pending = new Set(); this.marks = {};
     this.refresh(cx);
