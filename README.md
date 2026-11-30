@@ -6,6 +6,11 @@ containing folder) and **Copy path**. Left-click is unchanged.
 
 See [RECIPE.md](RECIPE.md) for exactly what it does and how it is built.
 
+![Files, open with](preview.png)
+
+Tested on macOS with Herdr 0.1.18. The Linux (`xdg-open`) and Windows
+(`explorer.exe`) commands are written but untested; reports and fixes welcome.
+
 ## Install
 
 Your Herdr home is `~/.config/herdr-app` unless `HERDR_APP_HOME` says
@@ -54,9 +59,3 @@ and re-apply the lines marked `files-open-with` in `main.js`.
 Apache License 2.0, see [LICENSE](LICENSE). This mod is a derivative work of
 the Files mod shipped with the Herdr app (Apache-2.0); the changes to it are
 marked `files-open-with` in `mods/files-open-with/main.js`.
-
-## Preview
-
-`preview.png` is not included yet: take a screenshot of the Files panel with
-the menu open (`herdr-app shot preview.png` while the menu is showing) and add
-it before publishing. Use a folder without private names in it.
