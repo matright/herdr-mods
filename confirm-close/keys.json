@@ -1,0 +1,12 @@
+{
+  "global": {
+    "cmd-w": "mod.open:confirm-close-tab",
+    "cmd-q": "mod.open:confirm-quit"
+  },
+  "mod:confirm-close-tab": {
+    "cmd-w": "confirm-close-tab.confirm"
+  },
+  "mod:confirm-quit": {
+    "cmd-q": "confirm-quit.confirm"
+  }
+}

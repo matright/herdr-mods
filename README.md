@@ -7,6 +7,7 @@ from scratch) and a `preview.png`.
 | Mod | What it does |
 |---|---|
 | [files-open-with](files-open-with/) | The Files panel plus a right-click menu: open with the default app, reveal in Finder / Explorer, copy path. |
+| [confirm-close](confirm-close/) | Cmd-W and Cmd-Q ask before closing the tab or quitting; press again to confirm. |
 
 To add one, ask the agent in Herdr to install it from this repo, or follow the
 mod's own README.

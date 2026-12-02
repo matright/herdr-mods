@@ -1,0 +1,5 @@
+{
+  "place": "none",
+  "title": "Quit Herdr",
+  "overlay": { "kind": "dialog", "width": 420, "height": 160 }
+}
