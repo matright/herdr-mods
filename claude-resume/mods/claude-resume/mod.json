@@ -1,0 +1,8 @@
+{
+  "place": "none",
+  "title": "Claude sessions",
+  "palette": [
+    { "title": "Claude sessions", "command": "claude-resume.open", "words": "resume claude code sessions" },
+    { "title": "Resume Claude sessions", "command": "claude-resume.resume", "words": "claude code restart recover" }
+  ]
+}
