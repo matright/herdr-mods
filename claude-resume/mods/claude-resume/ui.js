@@ -50,20 +50,32 @@ export function statusText(c, t) {
   return { text: "no sessions", color: t.dim, pulse: false, tip };
 }
 
-// The status bar item, as a 28 px strip right-aligned like workspace-status.
+// The status item. As a 28 px strip right-aligned like workspace-status, or with
+// { sidebar: true } as a sidebar row styled like sheet-side's footer (left-aligned,
+// hairline above; on the folded rail, { narrow: true }, only the icon, centred).
 // on: { mouseDown(e), click() }
-export function statusItem(c, t, on = {}) {
+export function statusItem(c, t, on = {}, place = {}) {
   const s = statusText(c, t);
-  const icon = svg(ICON).size(13).text_color(s.pulse ? t.working : s.color);
+  const side = Boolean(place.sidebar), narrow = side && Boolean(place.narrow);
+  const icon = svg(ICON).size(side ? 15 : 13).text_color(s.pulse ? t.working : s.color);
+  const item = h_flex().id("claude-resume").items_center().text_color(s.color).cursor_pointer()
+    .when(side, (el) => el.h(28).min_w(0).rounded(7).text_size(12.5).hover((st) => st.bg(t.hover)))
+    .when(side && !narrow, (el) => el.px(8).gap(9))
+    .when(narrow, (el) => el.w(26).justify_center())
+    .when(!side, (el) => el.h(20).px(8).gap(6).rounded(5).hover((st) => st.bg(t.hover)))
+    .tooltip(s.tip)
+    .on_mouse_down("left", (e) => on.mouseDown?.(e))
+    .on_click(() => on.click?.())
+    .child(s.pulse ? div().flex_none().loop("opacity", { from: 0.35, to: 1, period: 1200 }).child(icon) : icon)
+    .when(!narrow, (el) => el.child(div().min_w(0).truncate().whitespace_nowrap().child(s.text)));
+  if (side) {
+    return h_flex().id("root").size_full().items_center().border_t(1).border_color(t.border)
+      .when(narrow, (el) => el.justify_center())
+      .when(!narrow, (el) => el.px(8))
+      .child(item);
+  }
   return h_flex().id("root").size_full().px(6).items_center().justify_end().bg(t.chrome).border_t(1).border_color(t.border).text_size(11.8)
-    .child(
-      h_flex().id("claude-resume").h(20).px(8).gap(6).items_center().rounded(5).text_color(s.color).cursor_pointer()
-        .hover((st) => st.bg(t.hover)).tooltip(s.tip)
-        .on_mouse_down("left", (e) => on.mouseDown?.(e))
-        .on_click(() => on.click?.())
-        .child(s.pulse ? div().flex_none().loop("opacity", { from: 0.35, to: 1, period: 1200 }).child(icon) : icon)
-        .child(div().whitespace_nowrap().child(s.text)),
-    );
+    .child(item);
 }
 
 export const counts = (states) => {

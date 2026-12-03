@@ -5,7 +5,7 @@ root process killed), it starts a login shell in the terminal's last folder
 with the same address, the same `created_ms` and the same labels, but a new
 root pid; the original program never runs again. Build a mod that remembers
 the Claude Code session in each Herdr terminal and resumes it in the
-recovered shell, with a status bar item and a popup.
+recovered shell, with a status item (status bar or sidebar) and a popup.
 
 ![Status bar item and popup](preview.png)
 
@@ -168,10 +168,19 @@ recovered shell, with a status bar item and a popup.
   pulses with `.loop("opacity", …)` on a wrapper), else "resuming…"
   (`working`, pulsing), "N synced" (`muted`), "no sessions" (`dim`). A
   `tooltip` gives the full count ("3 running, 1 resuming, 1 to resume").
+- Sidebar variant, for layouts without a status bar (Herdr 0.1.19's
+  `main`): block props `{ sidebar: true }`, a 28 px block in the `sidebar`
+  column just above `sidebar-footer`. Drawn like sheet-side's footer:
+  no background of its own, `border_t(1)` `border_color(t.border)`, 8 px
+  padding, left-aligned; the inner item 28 px tall, 8 px padding, 9 px gap,
+  7 px rounded, 12.5 px text, a 15 px glyph, the text truncated. When the
+  layout's `sidebar` node is under 160 px wide (sheet-side's rail rule, read
+  from `layout()`), only the glyph, in a 26 px item centred.
 - Click: opens the same mod with `openOverlay({mod: "claude-resume", kind:
   "popup", width: 360, height, at, props: {popup: true, fit: n}})` (`n`: the
-  rows at open), `at` right-aligned with the item and just above it, from
-  the `on_mouse_down` event's `bounds`. Read the props with `props()`, not
+  rows at open), `at` just above the item, right-aligned with it in a status
+  bar and left-aligned in the sidebar, from the `on_mouse_down` event's
+  `bounds`. Read the props with `props()`, not
   `init`'s argument.
 
 **What you see (popup, 360 px):**
@@ -199,7 +208,7 @@ recovered shell, with a status bar item and a popup.
   .overflow_y_scrollbar()` between the fixed title and footer (with
   `min_h(44)` it showed one row of seven); rows added later scroll, the
   footer stays.
-- Draw both from plain data in `ui.js` (`statusItem(counts, theme, on)`,
+- Draw both from plain data in `ui.js` (`statusItem(counts, theme, on, { sidebar, narrow })`,
   `popupView({rows, auto, resumeAll, fit}, theme, on)`, rows
   `{key, where, session, folder, state, reason, canResume}`); `main.js`
   maps terminals to that data. A scratch mod can then draw the real UI with

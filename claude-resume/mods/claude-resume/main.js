@@ -2,12 +2,12 @@
 // and, after herdr-core recovers that terminal as a plain shell (reboot, logout,
 // core crash), types `claude --resume <id>` into it.
 //
-// The layout's copy (a status bar item) keeps the labels in sync and resumes;
+// The layout's copy (a status bar or sidebar item) keeps the labels in sync and resumes;
 // clicking it opens this same mod as a popup with props { popup: true }, which
 // lists the tracked terminals. See core.js for the labels, ui.js for the look.
 
 import { View } from "gpui-kit";
-import { terminals, theme, props, openOverlay, closeOverlay, run, notify, checking, home, watchFolder, nextCommand } from "herdr";
+import { terminals, theme, props, layout, openOverlay, closeOverlay, run, notify, checking, home, watchFolder, nextCommand } from "herdr";
 import {
   ours, claudeInFront, keptFlags, readSession, processTree, heldUnder, stateOf, blocker, tracked,
   resume, forget, setLabels, sentAt, pruneSent, autoResume, setAutoResume, errText, LABELS,
@@ -300,6 +300,14 @@ class Popup {
 
 // ---- the mod ----
 
+// With { sidebar: true } in props: whether the layout's `sidebar` column is folded to
+// the rail. Same rule as Herdr's sheet-side: under 160 px is the rail.
+function sidebarNarrow() {
+  const find = (n) => n?.id === "sidebar" ? n : (n?.children ?? []).map(find).find(Boolean);
+  const px = find(layout())?.size?.px;
+  return typeof px === "number" && px < 160;
+}
+
 export default class ClaudeResume extends View {
   init(_props, cx) {
     // Herdr's props come from props(), not init's first argument.
@@ -330,15 +338,18 @@ export default class ClaudeResume extends View {
   open(anchor) {
     const n = tracked(terminals()).length;
     const height = popupHeight(n);
-    const at = anchor ? { x: Math.max(4, anchor.x + anchor.width - POPUP_W), y: Math.max(4, anchor.y - height - 6) } : "pointer";
+    // In the sidebar the popup opens from the item's left edge; in a status bar, from its right.
+    const x = anchor && (this.sidebar ? anchor.x : anchor.x + anchor.width - POPUP_W);
+    const at = anchor ? { x: Math.max(4, x), y: Math.max(4, anchor.y - height - 6) } : "pointer";
     openOverlay({ mod: "claude-resume", kind: "popup", at, width: POPUP_W, height, props: { popup: true, fit: n } });
   }
 
   render(cx) {
     if (this.popup) return this.popup.render(cx);
+    this.sidebar = props()?.sidebar === true;
     return statusItem(counts(tracked(terminals()).map(stateOf)), theme(), {
       mouseDown: (e) => { this.anchor = e.bounds ?? { x: e.position.x - 60, y: e.position.y - 10, width: 120, height: 20 }; },
       click: () => { this.open(this.anchor); this.anchor = null; },
-    });
+    }, { sidebar: this.sidebar, narrow: this.sidebar && sidebarNarrow() });
   }
 }
