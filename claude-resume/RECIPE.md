@@ -7,7 +7,7 @@ root pid; the original program never runs again. Build a mod that remembers
 the Claude Code session in each Herdr terminal and resumes it in the
 recovered shell, with a status item (status bar or sidebar) and a popup.
 
-![Status bar item and popup](preview.png)
+![Status bar item and popup (Herdr 0.1.18 layout)](preview.png)
 
 **State, in terminal labels (`hc label <t> k=v ...`; `k=` removes):**
 
@@ -170,12 +170,14 @@ recovered shell, with a status item (status bar or sidebar) and a popup.
   `tooltip` gives the full count ("3 running, 1 resuming, 1 to resume").
 - Sidebar variant, for layouts without a status bar (Herdr 0.1.19's
   `main`): block props `{ sidebar: true }`, a 28 px block in the `sidebar`
-  column just above `sidebar-footer`. Drawn like sheet-side's footer:
-  no background of its own, `border_t(1)` `border_color(t.border)`, 8 px
-  padding, left-aligned; the inner item 28 px tall, 8 px padding, 9 px gap,
+  column just above `sidebar-footer`. In sheet-side's footer style (so its
+  hairline and the footer's frame the row): no background of its own,
+  `border_t(1)` `border_color(t.border)`, 8 px padding, left-aligned; the inner item 28 px tall, 8 px padding, 9 px gap,
   7 px rounded, 12.5 px text, a 15 px glyph, the text truncated. When the
   layout's `sidebar` node is under 160 px wide (sheet-side's rail rule, read
-  from `layout()`), only the glyph, in a 26 px item centred.
+  from `layout()`), only the glyph, in a 26 px item centred, with no
+  hairline (like sheet-side's rail footer). A copy starts the first time it
+  shows, so a sidebar hidden at start (Sidebar button: Hide) delays it.
 - Click: opens the same mod with `openOverlay({mod: "claude-resume", kind:
   "popup", width: 360, height, at, props: {popup: true, fit: n}})` (`n`: the
   rows at open), `at` just above the item, right-aligned with it in a status

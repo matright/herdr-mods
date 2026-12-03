@@ -76,6 +76,9 @@ Left-click still expands folders and previews files inside Herdr.
   the separator). Adding an item means changing `menuHeight`.
 - Remote spaces: `on` is the space's machine; the opening items are hidden
   because the files are not on this computer. Copy path still works.
+- WSL (Windows with `settings.wsl`, new in 0.1.19's `files`): the tree is
+  the Linux guest's, so the opening items are hidden and Copy path keeps the
+  guest path with forward slashes.
 - Windows: explorer.exe always exits 1, so failures there are silent.
   `/select,` with paths containing commas or quotes is untested.
 - Linux: needs `xdg-open` (xdg-utils). Reveal opens the parent folder; it

@@ -47,7 +47,7 @@ async function resumeMany(list, { retry = false, explicit = false, auto = false,
   if (explicit && !ok && !failed.length) notify({ title: "Nothing to resume", body: "Already sent, or the terminal changed.", level: "info", icon: ICON });
 }
 
-// ---- the sync loop (status bar copy only) ----
+// ---- the sync loop (the layout block's copy only) ----
 
 class Sync {
   constructor() {
@@ -333,8 +333,8 @@ export default class ClaudeResume extends View {
     });
   }
 
-  // From a click: right-aligned with the item, just above the status bar. From the
-  // palette: at the pointer.
+  // From a click: just above the item, right-aligned with it in a status bar, left-aligned
+  // in the sidebar. From the palette: at the pointer.
   open(anchor) {
     const n = tracked(terminals()).length;
     const height = popupHeight(n);

@@ -8,7 +8,7 @@ from scratch) and a `preview.png`.
 |---|---|
 | [files-open-with](files-open-with/) | The Files panel plus a right-click menu: open with the default app, reveal in Finder / Explorer, copy path. |
 | [confirm-close](confirm-close/) | Cmd-W and Cmd-Q ask before closing the tab or quitting; press again to confirm. |
-| [claude-resume](claude-resume/) | After a reboot, each terminal resumes the Claude Code session it ran; a status bar item shows what is synced or waiting. |
+| [claude-resume](claude-resume/) | After a reboot, each terminal resumes the Claude Code session it ran; an item in the sidebar (or status bar) shows what is synced or waiting. |
 
 To add one, ask the agent in Herdr to install it from this repo, or follow the
 mod's own README.

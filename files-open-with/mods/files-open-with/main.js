@@ -10,9 +10,11 @@ import { spaces, panes, focused, exec, readTextFile, watchFolder, theme, setting
 // ---- Right-click menu (files-open-with) ----
 
 // External opening runs on this computer only; a remote machine's files have no local app.
+// Under WSL (Windows, settings.wsl) the tree is the Linux guest's, which explorer.exe can't open.
 function menuItems(m) {
   const platform = window()?.platform;
-  const external = !m?.on && (platform === "macos" || platform === "linux" || platform === "windows");
+  const wsl = platform === "windows" && Boolean(settings()?.wsl);
+  const external = !m?.on && !wsl && (platform === "macos" || platform === "linux" || platform === "windows");
   const items = [];
   if (external) {
     const parent = m.path.replace(/[\\/]+$/, "").replace(/[\\/][^\\/]*$/, "") || "/";
@@ -345,7 +347,7 @@ export default class Files extends View {
   openMenu(path, dir) {
     if (!this.root) return;
     const on = this.on ?? null;
-    const windows = !on && window()?.platform === "windows";
+    const windows = !on && window()?.platform === "windows" && !settings()?.wsl; // a WSL path keeps its slashes
     let abs = under(this.root.replace(/[\\/]+$/, ""), path);
     if (windows) abs = abs.replace(/\//g, "\\");
     const menu = { path: abs, dir: Boolean(dir), on };

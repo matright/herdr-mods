@@ -10,7 +10,7 @@ remembers the Claude session running in each Herdr terminal, and when the
 core brings the terminal back it types `claude --resume <that session>` into
 the new shell, in the right folder, with the flags it was started with.
 
-![Status bar item and popup](preview.png)
+![Status bar item and popup (Herdr 0.1.18 layout)](preview.png)
 
 Tested on macOS with Herdr 0.1.18 and 0.1.19 and Claude Code 2.1.335.
 
@@ -155,9 +155,14 @@ otherwise (`herdr-app --help` shows it).
    { "id": "claude-resume", "type": "block", "size": { "px": 28 }, "content": { "mod": "claude-resume", "props": { "sidebar": true } } }
    ```
 
-   `sidebar: true` draws it like the sidebar's footer: left-aligned, a
+   `sidebar: true` draws it in the sidebar footer's style: left-aligned, a
    hairline above, the glyph alone when the sidebar is folded to the rail
    (under 160 px), and the popup opening from its left edge.
+
+   A mod's copy starts the first time it shows. With Settings › Look ›
+   Sidebar button set to **Hide** and the sidebar hidden when Herdr starts,
+   nothing is recorded or resumed until you show the sidebar. The default,
+   **Fold to rail**, keeps the item shown.
 
    **A layout with a status bar** (Herdr 0.1.18's `main`): replace the
    bottom status block

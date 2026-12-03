@@ -51,8 +51,8 @@ export function statusText(c, t) {
 }
 
 // The status item. As a 28 px strip right-aligned like workspace-status, or with
-// { sidebar: true } as a sidebar row styled like sheet-side's footer (left-aligned,
-// hairline above; on the folded rail, { narrow: true }, only the icon, centred).
+// { sidebar: true } as a sidebar row in sheet-side's footer style (left-aligned, a
+// hairline above; on the folded rail, { narrow: true }, only the icon, centred, no hairline).
 // on: { mouseDown(e), click() }
 export function statusItem(c, t, on = {}, place = {}) {
   const s = statusText(c, t);
@@ -69,9 +69,9 @@ export function statusItem(c, t, on = {}, place = {}) {
     .child(s.pulse ? div().flex_none().loop("opacity", { from: 0.35, to: 1, period: 1200 }).child(icon) : icon)
     .when(!narrow, (el) => el.child(div().min_w(0).truncate().whitespace_nowrap().child(s.text)));
   if (side) {
-    return h_flex().id("root").size_full().items_center().border_t(1).border_color(t.border)
+    return h_flex().id("root").size_full().items_center()
       .when(narrow, (el) => el.justify_center())
-      .when(!narrow, (el) => el.px(8))
+      .when(!narrow, (el) => el.px(8).border_t(1).border_color(t.border))
       .child(item);
   }
   return h_flex().id("root").size_full().px(6).items_center().justify_end().bg(t.chrome).border_t(1).border_color(t.border).text_size(11.8)
