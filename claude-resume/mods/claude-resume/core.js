@@ -4,8 +4,10 @@
 //   claude.session  the Claude Code session id running there
 //   claude.cwd      that session's folder
 //   claude.argv     JSON array of the claude flags worth keeping
-//   claude.root     the terminal's root pid when it was recorded
-//   claude.sent     the root pid a resume was already sent for
+//   claude.root     the terminal's root identity when it was recorded
+//   claude.sent     the root identity a resume was already sent for
+// A root identity is "<root pid>@<boot id>" (rootId below): a pid alone can't tell a
+// recovered shell from the recorded one after a reboot.
 
 import { exec, home, appHome, readTextFile, writeTextFile, shared, setShared, terminals } from "herdr";
 
@@ -52,6 +54,77 @@ export function claudeInFront(t) {
   return t.program?.key === "claude" && !atRootShell(t);
 }
 
+// ---- the terminal's root identity ----
+
+// Pids start over at each boot and macOS hands them out in order, so a shell the core
+// recovers early in a later boot can get the very pid the label holds. So the labels
+// keep "<pid>@<boot id>", the boot id read once per load: macOS kern.bootsessionuuid
+// (kern.boottime's seconds if that's missing), Linux /proc/sys/kernel/random/boot_id.
+// Unreadable: the pid alone, as before.
+const BOOT_KEY = "claude-resume.boot";
+let boot; // undefined until read, then the id or null
+let bootLoad = null;
+
+async function readBoot() {
+  const clean = (s) => {
+    s = String(s ?? "").trim();
+    return /^[0-9A-Za-z-]{1,64}$/.test(s) ? s : null;
+  };
+  try {
+    const r = await exec("sysctl", ["-n", "kern.bootsessionuuid"], { timeout: 5000 });
+    if (r.code === 0 && clean(r.stdout)) return clean(r.stdout);
+  } catch {}
+  try {
+    const r = await exec("sysctl", ["-n", "kern.boottime"], { timeout: 5000 });
+    const m = /\bsec = (\d+)/.exec(r.stdout);
+    if (r.code === 0 && m) return m[1];
+  } catch {}
+  try {
+    return clean(await readTextFile("/proc/sys/kernel/random/boot_id"));
+  } catch {}
+  return null;
+}
+
+// Reads the boot id (once per load) and shares it with the other copies; resolves it or null.
+export function loadBoot() {
+  bootLoad ??= readBoot().catch(() => null).then((b) => {
+    boot = b;
+    setShared(BOOT_KEY, b ?? "");
+    return b;
+  });
+  return bootLoad;
+}
+
+// The boot id, from this copy's load or another copy's; null if not known (yet).
+function bootId() {
+  if (typeof boot === "string") return boot;
+  const b = shared(BOOT_KEY);
+  return typeof b === "string" && b ? b : null;
+}
+
+// This terminal's root identity, as claude.root and claude.sent hold it.
+export const rootId = (t) => {
+  const b = bootId();
+  return b ? `${t.pid}@${b}` : String(t.pid);
+};
+
+// The key of this terminal and root in maps (the shared sent map, the sync loop's).
+export const rootKey = (t) => `${t.address}:${rootId(t)}`;
+export const keyAddress = (k) => k.slice(0, k.lastIndexOf(":"));
+
+// A claude.root / claude.sent value names this terminal's current root. A plain pid (written
+// before boot ids, or when none could be read) can only be compared by pid: the sync loop
+// rewrites claude.root in the new form as soon as it sees claude in front.
+export function isRoot(value, t) {
+  const v = String(value ?? "");
+  if (!v) return false;
+  const i = v.indexOf("@");
+  if (i < 0) return v === String(t.pid);
+  if (v.slice(0, i) !== String(t.pid)) return false;
+  const b = bootId();
+  return b === null || v.slice(i + 1) === b;
+}
+
 // ---- claude's flags ----
 
 const WITH_VALUE = new Set(["--model", "--permission-mode", "--agent", "--fallback-model", "--settings", "--append-system-prompt"]);
@@ -60,10 +133,14 @@ const VARIADIC = new Set(["--add-dir", "--mcp-config", "--allowedTools", "--allo
 const SWITCHES = new Set(["--dangerously-skip-permissions", "--allow-dangerously-skip-permissions", "--verbose",
   "--strict-mcp-config", "--ide", "--chrome", "--no-chrome", "--debug"]);
 const isOption = (w) => w.length > 1 && w[0] === "-";
+// These also take inline JSON, which may hold keys: such values aren't kept in labels.
+const INLINE_JSON = new Set(["--settings", "--mcp-config"]);
+const inlineJson = (flag, v) => INLINE_JSON.has(flag) && /^\s*\{/.test(v);
 
 // The flags of claude's exact argv worth passing to the resume, or null for a
 // `claude -p` run (not a session to bring back). Everything else goes: --resume/-r,
-// --continue/-c, --session-id, --fork-session, prompts and unknown flags.
+// --continue/-c, --session-id, --fork-session, prompts and unknown flags, and inline
+// JSON given to --settings / --mcp-config.
 export function keptFlags(argv) {
   const a = (argv ?? []).map(String);
   const start = base(a[0]) === "node" ? 2 : 1;
@@ -72,15 +149,21 @@ export function keptFlags(argv) {
     const w = a[i];
     if (w === "-p" || w === "--print" || w.startsWith("--print=")) return null;
     if (w === "--") break;
+    const eq = w.startsWith("--") ? w.indexOf("=") : -1;
     if (WITH_VALUE.has(w)) {
-      if (i + 1 < a.length) out.push(w, a[++i]);
+      if (i + 1 < a.length) {
+        const v = a[++i];
+        if (!inlineJson(w, v)) out.push(w, v);
+      }
     } else if (VARIADIC.has(w)) {
       // As claude's parser does: values up to the next option (a prompt after them is one of them).
       const vals = [];
       while (i + 1 < a.length && !isOption(a[i + 1])) vals.push(a[++i]);
-      if (vals.length) out.push(w, ...vals);
-    } else if (w.startsWith("--") && w.includes("=") && (WITH_VALUE.has(w.slice(0, w.indexOf("="))) || VARIADIC.has(w.slice(0, w.indexOf("="))))) {
-      out.push(w); // --flag=value: one value, and the words after it aren't the flag's
+      const kept = vals.filter((v) => !inlineJson(w, v));
+      if (kept.length) out.push(w, ...kept);
+    } else if (eq > 0 && (WITH_VALUE.has(w.slice(0, eq)) || VARIADIC.has(w.slice(0, eq)))) {
+      // --flag=value: one value, and the words after it aren't the flag's
+      if (!inlineJson(w.slice(0, eq), w.slice(eq + 1))) out.push(w);
     } else if (SWITCHES.has(w)) {
       out.push(w);
     } else if (w === "--session-id" || ((w === "--resume" || w === "-r") && !isOption(a[i + 1] ?? "-"))) {
@@ -124,12 +207,14 @@ export async function processTree() {
 // A claude still holds this session somewhere under the terminal's root shell (suspended
 // with ctrl-z, or in a nested shell): a descendant whose sessions file names it.
 // When the process list can't be read, it counts as held: never clear on a guess.
+// The root itself is looked at too; past 2000 processes it gives up and counts it as held.
 export async function heldUnder(tree, rootPid, session) {
   rootPid = Number(rootPid);
   if (!tree) return true;
-  const seen = new Set([rootPid]);
-  const todo = [...(tree.get(rootPid) ?? [])];
-  while (todo.length && seen.size < 2000) {
+  const seen = new Set();
+  const todo = [rootPid];
+  while (todo.length) {
+    if (seen.size >= 2000) return true;
     const p = todo.pop();
     if (seen.has(p)) continue;
     seen.add(p);
@@ -141,7 +226,7 @@ export async function heldUnder(tree, rootPid, session) {
 
 // ---- resumes sent: shared by every copy (the bar's, the popup's) ----
 
-// shared("claude-resume.sent"): { "<address>:<root pid>": ms } for each resume sent or
+// shared("claude-resume.sent"): { rootKey: ms } for each resume sent or
 // being sent. Copies run on one JS thread and shared() reads back a setShared() at
 // once, so check-then-claim with no await between is atomic across copies.
 const SENT_KEY = "claude-resume.sent";
@@ -152,12 +237,12 @@ const sentMap = () => {
   const m = shared(SENT_KEY);
   return m && typeof m === "object" && !Array.isArray(m) ? m : {};
 };
-export const sentAt = (address, pid) => {
-  const at = sentMap()[`${address}:${pid}`];
+export const sentAt = (t) => {
+  const at = sentMap()[rootKey(t)];
   return typeof at === "number" ? at : null;
 };
-export function sentRecently(address, pid) {
-  const at = sentAt(address, pid);
+export function sentRecently(t) {
+  const at = sentAt(t);
   return at !== null && Date.now() - at < SENT_GRACE;
 }
 function setSent(key, at) {
@@ -167,16 +252,13 @@ function setSent(key, at) {
   setShared(SENT_KEY, m);
 }
 
-// Drops entries of closed terminals, of earlier root pids and older than 10 minutes
+// Drops entries of closed terminals, of earlier roots and older than 10 minutes
 // (the claude.sent label is the lasting record).
 export function pruneSent(list) {
   if (!list.length) return; // terminals() not loaded yet
-  const pids = new Map(list.map((t) => [String(t.address), String(t.pid)]));
+  const keys = new Set(list.map(rootKey));
   const m = sentMap(), now = Date.now();
-  const keep = Object.fromEntries(Object.entries(m).filter(([k, at]) => {
-    const i = k.lastIndexOf(":");
-    return typeof at === "number" && now - at < SENT_KEEP && pids.get(k.slice(0, i)) === k.slice(i + 1);
-  }));
+  const keep = Object.fromEntries(Object.entries(m).filter(([k, at]) => typeof at === "number" && now - at < SENT_KEEP && keys.has(k)));
   if (Object.keys(keep).length !== Object.keys(m).length) setShared(SENT_KEY, keep);
 }
 
@@ -186,19 +268,31 @@ export function pruneSent(list) {
 export function stateOf(t) {
   const L = t.labels ?? {};
   if (!L["claude.session"]) return null;
-  const pid = String(t.pid);
-  if (L["claude.root"] === pid) return "running";
-  if (claudeInFront(t) || sentRecently(t.address, pid)) return "resuming";
-  if (L["claude.sent"] === pid || sentAt(t.address, pid) !== null) return "failed";
+  if (isRoot(L["claude.root"], t)) return "running";
+  if (claudeInFront(t) || sentRecently(t)) return "resuming";
+  if (isRoot(L["claude.sent"], t) || sentAt(t) !== null) return "failed";
   return "waiting";
 }
 
-// Why a terminal to resume can't be resumed now, or null.
-export function blocker(t) {
-  if (!atRootShell(t)) return "shell busy";
-  if (!supportedShell(t)) return "unsupported shell";
-  return null;
+const where = (t) => String(t.labels?.where ?? t.address);
+
+// The command to type into a terminal to resume, as { cmd }, or why it can't be typed
+// now as { reason } (short, for its row) and { message } (for a toast).
+function prepare(t) {
+  if (!atRootShell(t)) return { reason: "shell busy", message: `${where(t)} isn't at its shell prompt` };
+  if (!supportedShell(t)) {
+    return { reason: "unsupported shell", message: `${where(t)}: its shell (${shellIn(t.foreground) ?? "unknown"}) isn't supported; resume it by hand` };
+  }
+  try {
+    const cmd = resumeCommand(t);
+    return cmd ? { cmd } : { reason: "no valid session id", message: `${where(t)}: no valid session id` };
+  } catch (e) {
+    return { reason: "unsupported characters", message: `${where(t)}: ${errText(e)}` };
+  }
 }
+
+// Why a terminal to resume can't be resumed now, or null.
+export const blocker = (t) => prepare(t).reason ?? null;
 
 export function tracked(list) {
   return list.filter((t) => ours(t) && stateOf(t))
@@ -207,12 +301,20 @@ export function tracked(list) {
 
 // ---- acting on a terminal ----
 
+// Control characters can't be typed safely (hc send pastes; ESC or CR could end the
+// bracketed paste, ^C cancel the line): resumeCommand refuses them.
+const CONTROL = /[\x00-\x1f\x7f-\x9f]/;
+
 // One shell word: plain if safe, else POSIX single quotes.
 export function quote(w) {
   w = String(w);
   return /^[A-Za-z0-9_.\/:@+,%-][A-Za-z0-9_.\/:@+,%=-]*$/.test(w) ? w : `'${w.replace(/'/g, `'\\''`)}'`;
 }
 
+// `claude <flags> --resume <id>`, after `cd` to the session's folder if the shell isn't
+// there; null without a valid id. Throws on control characters. The cd bypasses cd
+// functions (zoxide and the like): `command cd`, but `builtin cd` in zsh, where
+// `command` runs /usr/bin/cd, which can't change the shell's folder.
 export function resumeCommand(t) {
   const L = t.labels ?? {};
   const id = String(L["claude.session"] ?? "");
@@ -220,11 +322,19 @@ export function resumeCommand(t) {
   let flags = [];
   try { flags = JSON.parse(L["claude.argv"] || "[]"); } catch {}
   if (!Array.isArray(flags)) flags = [];
-  let cmd = ["claude", ...flags.map(String), "--resume", id].map(quote).join(" ");
-  const cwd = L["claude.cwd"];
-  if (cwd && t.foreground?.cwd !== cwd) cmd = `cd -- ${quote(cwd)} && ${cmd}`;
-  return cmd;
+  // The label may come from an older version or a hand edit: through the allow-list again.
+  flags = keptFlags(["claude", ...flags.map(String)]) ?? [];
+  const words = ["claude", ...flags, "--resume", id];
+  const cwd = L["claude.cwd"] ? String(L["claude.cwd"]) : "";
+  const cd = cwd && t.foreground?.cwd !== cwd;
+  if ((cd && CONTROL.test(cwd)) || words.some((w) => CONTROL.test(w))) {
+    throw new Error("unsupported characters in the folder or flags; resume by hand");
+  }
+  const cmd = words.map(quote).join(" ");
+  return cd ? `${shellIn(t.foreground) === "zsh" ? "builtin" : "command"} cd -- ${quote(cwd)} && ${cmd}` : cmd;
 }
+
+const SEND_TIMEOUT = 10000; // hc send waits while a person's draft is at the prompt
 
 // hc with HC_TERMINAL_ID unset: with it, `hc send` wraps the text in <hc from=…> tags,
 // which a shell would read as redirections. Rejects if hc can't run or times out.
@@ -251,63 +361,67 @@ export async function setLabels(address, pairs) {
   if (pairs.length) await hcOk(["label", address, ...pairs]);
 }
 
-const where = (t) => String(t.labels?.where ?? t.address);
-
-// Types the resume into a terminal's shell, at most once per (address, root pid):
+// Types the resume into a terminal's shell, at most once per (address, root):
 // - re-reads the terminal and gives up if it changed since `seen` (another root pid,
-//   another session, claude started, the shell busy or not one we can type into);
+//   another session, claude started);
 // - `retry` (a person's Resume on a "resume sent, not running" row) may send again
 //   once SENT_GRACE has passed; otherwise one claude.sent or entry in the shared
-//   map for this root pid means never again;
+//   map for this root means never again;
+// - a blocker (the shell busy, not one we can type into, characters that can't be
+//   typed) throws; with `auto` (the sync loop's own resume) it resolves "blocked"
+//   instead, so a later pass tries again and nobody gets a toast they didn't cause;
 // - claims the shared map, then writes claude.sent, then sends. If hc says the send
 //   failed, both go back (nothing was typed); if hc didn't answer, they stay.
-// Resolves "sent" or "skipped" (someone else sent it, or it no longer applies);
-// throws with a message for the person.
-export async function resume(seen, { retry = false } = {}) {
+// Resolves "sent", "skipped" (someone else sent it, or it no longer applies) or
+// "blocked"; throws with a message for the person, and `attempted: true` on the error
+// when hc send ran (it failed or didn't answer).
+export async function resume(seen, { retry = false, auto = false } = {}) {
   const address = String(seen.address);
   const t = terminals().find((x) => x.address === address);
   if (!t || !ours(t) || String(t.pid) !== String(seen.pid)) return "skipped";
   const L = t.labels ?? {};
-  const pid = String(t.pid), key = `${address}:${pid}`;
-  if (!L["claude.session"] || L["claude.session"] !== seen.labels?.["claude.session"] || L["claude.root"] === pid) return "skipped";
+  const pid = String(t.pid), id = rootId(t), key = rootKey(t);
+  if (!L["claude.session"] || L["claude.session"] !== seen.labels?.["claude.session"] || isRoot(L["claude.root"], t)) return "skipped";
   if (claudeInFront(t)) return "skipped";
-  const at = sentAt(address, pid);
+  const at = sentAt(t);
   if (at !== null && Date.now() - at < SENT_GRACE) return "skipped";
-  if (!retry && (at !== null || L["claude.sent"] === pid)) return "skipped";
-  if (!atRootShell(t)) throw new Error(`${where(t)} isn't at its shell prompt`);
-  if (!supportedShell(t)) throw new Error(`${where(t)}: its shell (${shellIn(t.foreground) ?? "unknown"}) isn't supported; resume it by hand`);
-  const cmd = resumeCommand(t);
-  if (!cmd) throw new Error(`${where(t)}: no valid session id`);
+  if (!retry && (at !== null || isRoot(L["claude.sent"], t))) return "skipped";
+  const p = prepare(t);
+  if (!p.cmd) {
+    if (auto) return "blocked";
+    throw new Error(p.message);
+  }
 
   setSent(key, Date.now()); // the claim: no await since the checks above
   const before = L["claude.sent"];
-  try {
-    await setLabels(address, [`claude.sent=${pid}`]);
-  } catch (e) {
-    setSent(key, at);
-    throw new Error(`${where(t)}: couldn't mark it (${errText(e)}); nothing sent`);
-  }
-  // That took a moment: still the same shell at its prompt?
-  const now = terminals().find((x) => x.address === address);
-  if (!now || String(now.pid) !== pid || !supportedShell(now) || claudeInFront(now)) {
+  const undo = async () => {
     setSent(key, at);
     try {
       await setLabels(address, [`claude.sent=${before ?? ""}`]);
     } catch {}
-    return "skipped";
+  };
+  try {
+    await setLabels(address, [`claude.sent=${id}`]);
+  } catch (e) {
+    await undo(); // a timeout may still have written it
+    throw new Error(`${where(t)}: couldn't mark it (${errText(e)}); nothing sent`);
+  }
+  // That took a moment: still the same shell at its prompt, with nothing in the way?
+  const now = terminals().find((x) => x.address === address);
+  const q = now && String(now.pid) === pid && !claudeInFront(now) ? prepare(now) : {};
+  if (!q.cmd) {
+    await undo();
+    return auto && q.reason ? "blocked" : "skipped";
   }
   let r;
   try {
-    r = await hcRun(["send", address, cmd]);
+    r = await hcRun(["send", address, q.cmd], SEND_TIMEOUT);
   } catch (e) {
-    throw new Error(`${where(t)}: hc send didn't answer (${errText(e)}); it may have been typed, so it isn't sent again`);
+    throw Object.assign(new Error(`${where(t)}: hc send didn't answer (${errText(e)}); it may have been typed, so it isn't sent again`), { attempted: true });
   }
   if (r.code !== 0) {
-    setSent(key, at);
-    try {
-      await setLabels(address, [`claude.sent=${before ?? ""}`]);
-    } catch {}
-    throw new Error(`${where(t)}: ${hcError(r, "send")}`);
+    await undo();
+    throw Object.assign(new Error(`${where(t)}: ${hcError(r, "send")}`), { attempted: true });
   }
   return "sent";
 }
@@ -322,25 +436,92 @@ export const errText = (e) => String(e?.message ?? e);
 
 const settingsFile = () => `${appHome()}/settings.json`;
 
+// JSON with // and /* */ comments and trailing commas taken out (outside strings), so a
+// hand-commented settings.json is still read.
+function looseJson(text) {
+  const strip = (src, keep) => {
+    let out = "";
+    for (let i = 0; i < src.length; ) {
+      const c = src[i];
+      if (c === '"') {
+        let j = i + 1;
+        while (j < src.length && src[j] !== '"') j += src[j] === "\\" ? 2 : 1;
+        out += src.slice(i, j + 1);
+        i = j + 1;
+      } else {
+        const n = keep(src, i);
+        if (n === 0) out += c;
+        i += Math.max(n, 1);
+      }
+    }
+    return out;
+  };
+  const noComments = strip(text, (src, i) => {
+    if (src[i] !== "/") return 0;
+    if (src[i + 1] === "/") { const e = src.indexOf("\n", i); return (e < 0 ? src.length : e) - i; }
+    if (src[i + 1] === "*") { const e = src.indexOf("*/", i + 2); return (e < 0 ? src.length : e + 2) - i; }
+    return 0;
+  });
+  return JSON.parse(strip(noComments, (src, i) => (src[i] === "," && /^\s*[}\]]/.test(src.slice(i + 1)) ? 1 : 0)));
+}
+
 // settings() drops keys Herdr doesn't know, so read the file.
 export async function autoResume() {
   try {
-    const s = JSON.parse((await readTextFile(settingsFile())) ?? "{}");
+    const raw = (await readTextFile(settingsFile())) ?? "{}";
+    let s;
+    try {
+      s = JSON.parse(raw);
+    } catch {
+      s = looseJson(raw);
+    }
     return s?.claude_resume?.auto !== false;
   } catch {
     return true;
   }
 }
 
+// settings.json with s.claude_resume changed, touching only that key's text when it can
+// (replaced in place, or added before the last "}"), else the whole file re-indented.
+function withSwitch(raw, s) {
+  // Already in the form Herdr's Settings writes: keep that form.
+  if (raw === JSON.stringify(JSON.parse(raw), null, 2) + "\n") return JSON.stringify(s, null, 2) + "\n";
+  const want = JSON.stringify(s);
+  const value = JSON.stringify(s.claude_resume);
+  const tries = [];
+  const m = raw.match(/"claude_resume"\s*:\s*\{[^{}]*\}/g);
+  if (m?.length === 1) tries.push(raw.replace(m[0], () => `"claude_resume": ${value}`));
+  const end = raw.lastIndexOf("}");
+  if (!m && end > 0) {
+    const head = raw.slice(0, end).replace(/\s*$/, "");
+    const indent = /\n([ \t]+)"/.exec(raw)?.[1] ?? "  ";
+    tries.push(`${head}${head.endsWith("{") ? "" : ","}\n${indent}"claude_resume": ${value}\n${raw.slice(end)}`);
+  }
+  for (const text of tries) {
+    try {
+      if (JSON.stringify(JSON.parse(text)) === want) return text;
+    } catch {}
+  }
+  return JSON.stringify(s, null, 2) + "\n";
+}
+
 // Read, edit, write only if nobody changed the file since; 3 tries, as Herdr's Settings does.
+// A settings.json that isn't plain JSON (comments, trailing commas) is never rewritten.
 export async function setAutoResume(on) {
   for (let attempt = 0; ; attempt++) {
     const raw = await readTextFile(settingsFile());
-    const s = raw ? JSON.parse(raw) : {};
-    if (!s || typeof s !== "object" || Array.isArray(s)) throw new Error("settings.json isn't a JSON object");
+    let s = {};
+    if (raw && raw.trim()) {
+      try {
+        s = JSON.parse(raw);
+      } catch {
+        throw new Error("settings.json isn't plain JSON (comments or trailing commas?), so it wasn't changed; set \"claude_resume\": {\"auto\": …} in it by hand");
+      }
+    }
+    if (!s || typeof s !== "object" || Array.isArray(s)) throw new Error("settings.json isn't a JSON object, so it wasn't changed");
     s.claude_resume = { ...(s.claude_resume ?? {}), auto: Boolean(on) };
     try {
-      await writeTextFile(settingsFile(), JSON.stringify(s, null, 2) + "\n", raw);
+      await writeTextFile(settingsFile(), raw && raw.trim() ? withSwitch(raw, s) : JSON.stringify(s, null, 2) + "\n", raw);
       return;
     } catch (e) {
       if (attempt >= 2) throw e;

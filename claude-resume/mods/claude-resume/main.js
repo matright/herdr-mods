@@ -9,8 +9,9 @@
 import { View } from "gpui-kit";
 import { terminals, theme, props, openOverlay, closeOverlay, run, notify, checking, home, watchFolder, nextCommand } from "herdr";
 import {
-  ours, claudeInFront, supportedShell, keptFlags, readSession, processTree, heldUnder, stateOf, blocker, tracked,
+  ours, claudeInFront, keptFlags, readSession, processTree, heldUnder, stateOf, blocker, tracked,
   resume, forget, setLabels, sentAt, pruneSent, autoResume, setAutoResume, errText, LABELS,
+  loadBoot, rootId, rootKey, keyAddress, isRoot,
 } from "./core.js";
 import { ICON, POPUP_W, popupHeight, popupView, statusItem, counts } from "./ui.js";
 
@@ -22,14 +23,23 @@ const actionable = (s) => s === "waiting" || s === "failed";
 
 // Resumes a list (core.resume re-checks each one just before sending), one toast for
 // the batch. `retry`/`explicit`: a person asked (Resume, Resume all, the palette).
-async function resumeMany(list, { retry = false, explicit = false } = {}) {
+// `auto`: the sync loop's own resume; `tried` gets the rootKey of each one sent or
+// whose hc send failed, and an error before any send (hc label failing) is only logged:
+// the next pass tries again, and nobody gets a toast every few seconds.
+async function resumeMany(list, { retry = false, explicit = false, auto = false, tried = null } = {}) {
+  await loadBoot(); // claude.sent is written as pid@boot (at once after the first time)
   let ok = 0;
   const failed = [];
   for (const t of list) {
     try {
-      if ((await resume(t, { retry })) === "sent") ok++;
+      if ((await resume(t, { retry, auto })) === "sent") {
+        ok++;
+        tried?.add(rootKey(t));
+      }
     } catch (e) {
-      failed.push(errText(e));
+      if (e?.attempted) tried?.add(rootKey(t));
+      if (auto && !e?.attempted) console.log(`claude-resume: ${errText(e)}`);
+      else failed.push(errText(e));
     }
   }
   if (ok) notify({ title: `Resumed ${plural(ok, "Claude session", "Claude sessions")}`, level: "success", icon: ICON });
@@ -43,14 +53,22 @@ class Sync {
   constructor() {
     this.running = false;
     this.last = 0;
-    this.firstSeen = {}; // "<address>:<pid>" -> ms, recovered shells waiting to settle
-    this.absent = {}; // "<address>:<root>" -> { since, passes }: claude not seen in front
+    // Keyed by rootKey(t) ("<address>:<root identity>"):
+    this.firstSeen = {}; // -> ms, recovered shells waiting to settle
+    this.absent = {}; // -> { since, passes }: claude not seen in front
+    this.tried = new Set(); // resumed automatically (sent, or hc send failed): never again on its own
     this.written = {}; // address -> { sig, at }: labels just written, until terminals() shows them
-    this.tried = new Set(); // "<address>:<pid>" resumed automatically: never again on its own
+    this.ready = false; // the boot id is read: no pass before (labels name pid@boot)
+    this.resuming = false; // a row showed "resume sent" at the last pass
   }
 
   start(cx) {
     cx.timer.every(TICK_MS, (cx) => this.tick(cx));
+    cx.spawn(async (cx) => {
+      await loadBoot();
+      this.ready = true;
+      this.tick(cx);
+    });
     cx.spawn(async (cx) => {
       // Claude Code rewrites its sessions file on /clear and /resume: catch those at once.
       for (;;) {
@@ -62,12 +80,11 @@ class Sync {
         this.tick(cx, true);
       }
     });
-    this.tick(cx);
   }
 
   tick(cx, watched = false) {
     // Claude rewrites its sessions file on every status change: at most one watched pass a second.
-    if (this.running || (watched && Date.now() - this.last < 1000)) return;
+    if (!this.ready || this.running || (watched && Date.now() - this.last < 1000)) return;
     this.running = true;
     this.last = Date.now();
     cx.spawn(async (cx) => {
@@ -91,7 +108,7 @@ class Sync {
     const absentSeen = new Set();
     for (const t of list) {
       if (!ours(t)) continue;
-      const L = t.labels, pid = String(t.pid);
+      const L = t.labels, key = rootKey(t);
       live.add(t.address);
 
       // 1. Claude runs in front: record its session.
@@ -100,7 +117,8 @@ class Sync {
         if (flags === null) continue; // claude -p
         const s = await readSession(t.foreground.pid);
         if (!s) continue; // starting, or not interactive: leave the labels as they are
-        const want = { "claude.session": s.session, "claude.argv": JSON.stringify(flags), "claude.root": pid };
+        // claude.root in the current form (pid@boot): this also upgrades a plain pid.
+        const want = { "claude.session": s.session, "claude.argv": JSON.stringify(flags), "claude.root": rootId(t) };
         const cwd = s.cwd ?? t.foreground.cwd;
         if (cwd) want["claude.cwd"] = cwd;
         const pairs = Object.entries(want).filter(([k, v]) => L[k] !== v).map(([k, v]) => `${k}=${v}`);
@@ -113,8 +131,7 @@ class Sync {
       // 2a. Same root shell as when recorded, claude not in front: it ended, unless a claude
       // under this shell still holds the session (ctrl-z, a nested shell). Only after it has
       // been gone ≥ 10 s over two passes: at shutdown claude exits before Herdr does.
-      if (L["claude.root"] === pid) {
-        const key = `${t.address}:${pid}`;
+      if (isRoot(L["claude.root"], t)) {
         absentSeen.add(key);
         const a = (this.absent[key] ??= { since: now, passes: 0 });
         a.passes++;
@@ -132,9 +149,9 @@ class Sync {
         continue;
       }
 
-      // 2b. A new root pid: the core recovered the terminal. Resume once per recovery.
-      const key = `${t.address}:${pid}`;
-      if (L["claude.sent"] === pid || sentAt(t.address, pid) !== null || this.tried.has(key) || !supportedShell(t)) {
+      // 2b. Another root (new pid, or the same pid in a later boot): the core recovered
+      // the terminal. Resume once per recovery, once nothing is in the way.
+      if (isRoot(L["claude.sent"], t) || sentAt(t) !== null || this.tried.has(key) || blocker(t)) {
         delete this.firstSeen[key];
         continue;
       }
@@ -144,19 +161,19 @@ class Sync {
       else if (now - this.firstSeen[key] >= SETTLE_MS) due.push(t);
     }
     for (const a of Object.keys(this.written)) if (!live.has(a)) delete this.written[a];
-    for (const k of Object.keys(this.firstSeen)) if (!live.has(k.split(":")[0])) delete this.firstSeen[k];
+    for (const k of Object.keys(this.firstSeen)) if (!live.has(keyAddress(k))) delete this.firstSeen[k];
     for (const k of Object.keys(this.absent)) if (!absentSeen.has(k)) delete this.absent[k];
-    for (const k of this.tried) if (!live.has(k.split(":")[0])) this.tried.delete(k);
+    for (const k of this.tried) if (!live.has(keyAddress(k))) this.tried.delete(k);
     pruneSent(list);
 
-    for (const t of due) {
-      const key = `${t.address}:${t.pid}`;
-      delete this.firstSeen[key];
-      this.tried.add(key);
-    }
-    if (due.length) await resumeMany(due);
-    // "resume sent" turns into "not running" with time alone: redraw while one shows.
-    if (tracked(terminals()).some((t) => stateOf(t) === "resuming")) cx.notify();
+    // Settled again from scratch if nothing is sent (blocked by then, or a label error).
+    for (const t of due) delete this.firstSeen[rootKey(t)];
+    if (due.length) await resumeMany(due, { auto: true, tried: this.tried });
+    // "resume sent" turns into "not running" with time alone: redraw while one shows,
+    // and once more after the last one turned.
+    const resuming = tracked(terminals()).some((t) => stateOf(t) === "resuming");
+    if (resuming || this.resuming) cx.notify();
+    this.resuming = resuming;
   }
 
   // One `hc label` per terminal, and only when something differs from what we last wrote
@@ -181,12 +198,13 @@ class Sync {
 function rowOf(t) {
   const L = t.labels, state = stateOf(t);
   const reason = actionable(state) ? blocker(t) : null;
+  const cwd = String(L["claude.cwd"] ?? "");
   return {
     key: t.address,
     t,
     where: String(L.where ?? t.address),
     session: String(L["claude.session"]),
-    folder: String(L["claude.cwd"] ?? "").split("/").filter(Boolean).pop() ?? "~",
+    folder: cwd ? (cwd.split("/").filter(Boolean).pop() ?? "/") : "~",
     state,
     reason,
     canResume: actionable(state) && !reason,
@@ -203,8 +221,16 @@ class Popup {
       this.auto = checking() ? true : await autoResume();
       cx.notify();
     });
-    // "resume sent" turns into "not running" after a while even if nothing else changes.
-    cx.timer.every(2000, (cx) => cx.notify());
+    // The boot id, if the bar's copy hasn't shared it yet (rows compare labels with it).
+    if (!checking()) cx.spawn(async (cx) => { await loadBoot(); cx.notify(); });
+    // "resume sent" turns into "not running" after a while even if nothing else changes:
+    // redraw while a row shows it, and once more after the last one turned.
+    this.resuming = false;
+    cx.timer.every(2000, (cx) => {
+      const resuming = tracked(terminals()).some((t) => stateOf(t) === "resuming");
+      if (resuming || this.resuming) cx.notify();
+      this.resuming = resuming;
+    });
   }
 
   close() {
