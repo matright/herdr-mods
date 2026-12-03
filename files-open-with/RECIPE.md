@@ -10,8 +10,10 @@ Left-click still expands folders and previews files inside Herdr.
 
 **What you see:**
 
-- The Files panel exactly as Herdr 0.1.18 ships it: a 42px header ("Files",
-  the folder or previewed file name on the right in `dim`), then the tree of
+- The Files panel exactly as Herdr 0.1.19 ships it: a 42px header ("Files",
+  the folder or previewed file name on the right in `dim`), or with props
+  `{ bare: true }` (as 0.1.19's `main` layout sets) a 32px header with no
+  line beneath and no border, rounded corners or background, then the tree of
   the focused pane's folder with 28px rows, chevrons, folder/file icons in
   `muted` and git marks (A in `ansi2`, D/U in `ansi1`, M in `blocked`).
 - Right-clicking a row opens a popup at the pointer, 240px wide, `popover`
@@ -43,7 +45,7 @@ Left-click still expands folders and previews files inside Herdr.
 **Built from:**
 
 - One mod, `mods/files-open-with/`, `mod.json` `{"place":"none"}`. It is a
-  `mod.clone` of the shipped `files` mod (Herdr 0.1.18); every changed line is
+  `mod.clone` of the shipped `files` mod (Herdr 0.1.19); every changed line is
   marked `files-open-with` in `main.js`.
 - The menu is the same mod opened as a popup:
   `openOverlay({ mod: "files-open-with", kind: "popup", at: "pointer", width: 240, height, props: { menu: { path, dir, on } } })`.
@@ -59,13 +61,14 @@ Left-click still expands folders and previews files inside Herdr.
   `reveal.svg` (folder) and `copy.svg` (two squares), 24px stroke icons
   tinted with the text color.
 - Swapping it in: a personal layout (`layout.clone` of `main`) whose block
-  `files` inside stack `panel-body` has `"content": { "mod": "files-open-with" }`.
+  `files` inside stack `panel-body` has `"mod": "files-open-with"` in its
+  `content`, keeping the layout's `props` (`{ "bare": true }` in 0.1.19).
   The block id stays `files`, so the tab bar's Files button and
   `shared("workspace.panels")` keep working.
 
 **Watch out:**
 
-- It is a fork of the shipped `files` mod from Herdr 0.1.18. When Herdr
+- It is a fork of the shipped `files` mod from Herdr 0.1.19. When Herdr
   updates `files`, clone it again and re-apply the marked changes.
 - Shipped layouts are read-only: edit a cloned layout, never `main.json`.
   Keep the block id `files`; only `content.mod` changes.
@@ -73,6 +76,9 @@ Left-click still expands folders and previews files inside Herdr.
   the separator). Adding an item means changing `menuHeight`.
 - Remote spaces: `on` is the space's machine; the opening items are hidden
   because the files are not on this computer. Copy path still works.
+- WSL (Windows with `settings.wsl`, new in 0.1.19's `files`): the tree is
+  the Linux guest's, so the opening items are hidden and Copy path keeps the
+  guest path with forward slashes.
 - Windows: explorer.exe always exits 1, so failures there are silent.
   `/select,` with paths containing commas or quotes is untested.
 - Linux: needs `xdg-open` (xdg-utils). Reveal opens the parent folder; it

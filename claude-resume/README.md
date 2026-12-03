@@ -10,14 +10,17 @@ remembers the Claude session running in each Herdr terminal, and when the
 core brings the terminal back it types `claude --resume <that session>` into
 the new shell, in the right folder, with the flags it was started with.
 
-![Status bar item and popup](preview.png)
+![Status bar item and popup (Herdr 0.1.18 layout)](preview.png)
 
-Tested on macOS with Herdr 0.1.18 and Claude Code 2.1.335.
+Tested on macOS with Herdr 0.1.18 and 0.1.19 and Claude Code 2.1.335.
 
 ## What you see
 
-- A small item at the right end of the status bar, next to Herdr's own
-  (`workspace-status`): the Claude glyph and
+- A small item: in Herdr 0.1.19's `main` layout, which has no status bar, a
+  row in the sidebar just above its footer (the glyph alone when the sidebar
+  is folded to the rail); in a layout that still has a status bar, at its
+  right end next to Herdr's own (`workspace-status`). It shows the Claude
+  glyph and
   - **N synced**: N Claude sessions are remembered, all running;
   - **N to resume** (in the theme's `blocked` color): N terminals came back
     without their session (auto-resume off, the terminal busy, or a resume
@@ -62,7 +65,7 @@ Linux `/proc/sys/kernel/random/boot_id`; the pid alone if neither can be
 read). Labels written as a plain pid by an earlier version are compared by
 pid and rewritten in the new form the next time claude is seen in front.
 
-The status bar copy of the mod checks every 3 seconds, and whenever
+The layout block's copy of the mod checks every 3 seconds, and whenever
 `~/.claude/sessions/` changes, each live Herdr terminal on this computer:
 
 - **Claude runs in front**: it reads Claude Code's own record of the running
@@ -142,8 +145,27 @@ otherwise (`herdr-app --help` shows it).
    ```
 
 3. Put it in your layout. Shipped layouts are read-only, so use a clone
-   (`herdr-app do layout.clone '{"name":"main","as":"my-main"}'`). In
-   `layouts/my-main.json`, replace the bottom status block
+   (`herdr-app do layout.clone '{"name":"main","as":"my-main"}'`).
+
+   **Herdr 0.1.19 `main`** (no status bar): in `layouts/my-main.json`, in the
+   `"sidebar"` column, add this block just before the `"sidebar-footer"`
+   block:
+
+   ```json
+   { "id": "claude-resume", "type": "block", "size": { "px": 28 }, "content": { "mod": "claude-resume", "props": { "sidebar": true } } }
+   ```
+
+   `sidebar: true` draws it in the sidebar footer's style: left-aligned, a
+   hairline above, the glyph alone when the sidebar is folded to the rail
+   (under 160 px), and the popup opening from its left edge.
+
+   A mod's copy starts the first time it shows. With Settings › Look ›
+   Sidebar button set to **Hide** and the sidebar hidden when Herdr starts,
+   nothing is recorded or resumed until you show the sidebar. The default,
+   **Fold to rail**, keeps the item shown.
+
+   **A layout with a status bar** (Herdr 0.1.18's `main`): replace the
+   bottom status block
 
    ```json
    { "id": "status", "type": "block", "size": { "px": 28 }, "content": { "mod": "workspace-status" } }
@@ -177,7 +199,7 @@ In `<herdr home>/settings.json`:
 "claude_resume": { "auto": true }
 ```
 
-`false`: remember sessions, but don't resume on your own; the status bar
+`false`: remember sessions, but don't resume on your own; the item
 says "N to resume" and the popup's Resume / Resume all do it. Absent means
 `true`. The popup's checkbox writes it, changing only that key's text. A
 settings.json with comments or trailing commas is still read, but the
@@ -218,8 +240,9 @@ it when it saves.
 
 ## Revert
 
-Put the `status` block back in your layout in place of the row, then
-delete `mods/claude-resume/`. To drop the labels it set:
+Remove the `claude-resume` block from your layout (in a status bar, put
+the `status` block back in place of the row), then delete
+`mods/claude-resume/`. To drop the labels it set:
 `hc label <terminal> claude.session= claude.cwd= claude.argv= claude.root= claude.sent=`
 (or just leave them; nothing else reads them).
 
