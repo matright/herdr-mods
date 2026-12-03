@@ -22,14 +22,19 @@ Tested on macOS with Herdr 0.1.18 and Claude Code 2.1.335.
   - **N to resume** (in the theme's `blocked` color): N terminals came back
     without their session (auto-resume off, the terminal busy, or a resume
     that didn't start);
-  - **resuming…** while it sends a resume;
+  - **resuming…** while a resume is under way (if others still wait, the
+    text stays "N to resume" and the icon pulses instead);
   - **no sessions** (dim) when no Herdr terminal runs Claude Code.
+
+  Hover it for the full count ("3 running, 1 resuming, 1 to resume").
 - Click it for the **Claude sessions** popup: one row per remembered
   terminal with a state dot (running, to resume, resume sent, resume sent but
   not running), the space / tab, the folder and a short session id. Click a
   row to go to that terminal. Rows to resume get **Resume** and **Forget**
-  buttons. At the bottom, **Resume automatically after a restart** and, when
-  something waits, **Resume all**. Esc closes it.
+  buttons; a row that can't be resumed from here says why ("shell busy",
+  "unsupported shell") and has only Forget. At the bottom, **Resume
+  automatically after a restart** and, when something waits, **Resume all**.
+  The list scrolls, so the footer stays in view. Esc closes it.
 - After a resume, a toast: "Resumed 2 Claude sessions".
 - The command palette has **Claude sessions** (the popup) and **Resume Claude
   sessions** (resume every terminal waiting at its shell prompt).
@@ -56,21 +61,46 @@ The status bar copy of the mod checks every 3 seconds, and whenever
   That file follows `/clear` and `/resume`, so the labels name the session on
   screen.
 - **Claude is gone, same root shell**: claude ended (you quit it), so the
-  labels are removed. A claude suspended with ctrl-z keeps them.
+  labels are removed, but only once claude has been gone for 10 seconds
+  over at least two checks (at shutdown claude can exit a moment before
+  Herdr does, and that must not erase the record), and only if no process
+  under the terminal's root shell, at any depth, still has a sessions file
+  naming the session: a claude suspended with ctrl-z, or quit inside a
+  nested `bash` / `poetry shell` / `nix develop`, is handled right. If the
+  process list can't be read, the labels stay.
 - **Claude is gone, new root pid**: the core recovered the terminal (its
   address, `created_ms` and labels survive; its root process is new). Once
   the new shell has been at its prompt for a couple of seconds, the mod runs
   `hc send <terminal> "cd -- <folder> && claude <flags> --resume <id>"`
-  (`cd` only if the shell isn't already there; every word shell-quoted) and
-  sets `claude.sent`. When claude comes up, the labels pick up the new root
-  pid. A resume is sent at most once per recovery: if it fails or you quit
-  it, the terminal shows as "to resume" until you Resume or Forget it.
+  (`cd` only if the shell isn't already there; every word shell-quoted).
+  When claude comes up, the labels pick up the new root pid.
+- **Once per recovery**: every way of resuming (the automatic one, the
+  popup's buttons, the palette) goes through one step that re-reads the
+  terminal just before sending, skips it if anything changed (root pid,
+  session, claude already in front, the shell busy), and claims the
+  terminal in shared state (`claude-resume.sent`, keyed by terminal and
+  root pid) before its first await, so two copies of the mod can't both
+  send. It then sets `claude.sent=<root pid>` and only then sends; if
+  `hc send` reports a failure, both are undone (nothing was typed) and the
+  error toast says why; if `hc send` doesn't answer, they stay, so it is not
+  typed twice. The automatic resume tries a terminal once; afterwards it
+  shows as "to resume" (or "resume sent, not running") until you Resume or
+  Forget it. Resume on such a row sends again, but never within 20 seconds
+  of the last send.
+- **Shells**: the command uses POSIX quoting and `&&`, so it is only typed
+  into `sh`, `bash`, `zsh`, `dash`, `ksh` and `mksh`. Other root shells
+  (fish, csh/tcsh, nu, elvish, xonsh, pwsh) quote differently: their
+  terminals show as "to resume (unsupported shell)" and you resume by hand.
+- `hc` runs with `HC_TERMINAL_ID` unset (`env -u HC_TERMINAL_ID hc …`), so
+  `hc send` never wraps the text in `<hc from=…>` tags.
 
 Kept flags, with their value: `--model`, `--permission-mode`, `--agent`,
-`--fallback-model`, `--add-dir` (one value), `--settings`, `--mcp-config`
-(one value), `--append-system-prompt`, `--allowedTools` / `--allowed-tools`,
-`--disallowedTools` / `--disallowed-tools` (and their `--flag=value` forms);
-switches: `--dangerously-skip-permissions`,
+`--fallback-model`, `--settings`, `--append-system-prompt`; with all their
+values: `--add-dir`, `--mcp-config`, `--allowedTools` / `--allowed-tools`,
+`--disallowedTools` / `--disallowed-tools` (every following word up to the
+next option, as claude's own parser reads them: a prompt right after them
+was one of their values to claude too); the `--flag=value` form of any of
+these keeps that one value; switches: `--dangerously-skip-permissions`,
 `--allow-dangerously-skip-permissions`, `--verbose`, `--strict-mcp-config`,
 `--ide`, `--chrome`, `--no-chrome`, `--debug`. Everything else is dropped
 (`--resume`, `--continue`, `--session-id`, `--fork-session`, a prompt). The
@@ -81,7 +111,7 @@ argv comes from the core exactly, so values with spaces survive.
 Your Herdr home is `~/.config/herdr-app` unless `HERDR_APP_HOME` says
 otherwise (`herdr-app --help` shows it).
 
-1. Copy `mods/claude-resume/` (`main.js`, `core.js`, `check.svg`,
+1. Copy `mods/claude-resume/` (`main.js`, `core.js`, `ui.js`, `check.svg`,
    `mod.json`) into `<herdr home>/mods/`.
 2. Check it:
 
@@ -136,6 +166,18 @@ says "N to resume" and the popup's Resume / Resume all do it. Absent means
   since their `~/.claude/sessions` is over there.
 - It relies on Claude Code's `~/.claude/sessions/<pid>.json`, which isn't
   documented and may change. It never reads the `.key` files beside it.
+  `CLAUDE_CONFIG_DIR` isn't supported: it reads `~/.claude/sessions` only.
+- The 2.5 second wait checks that the recovered root shell is in front, not
+  that its prompt has finished loading. A slow rc file, a p10k instant
+  prompt or an update question at login can swallow or garble the typed
+  command; the row then shows "resume sent, not running" and Resume sends it
+  again.
+- A session quit while Herdr isn't running (say, in `hc attach` from another
+  terminal) keeps its labels, and is resumed after the next recovery.
+- Quitting claude removes its record about 10 seconds later, not at once; a
+  recovery within those seconds still resumes it.
+- Only `sh`, `bash`, `zsh`, `dash`, `ksh` and `mksh` root shells are resumed
+  (see Shells above).
 - Environment variables on the command line (`CLAUDE_TTS=1 claude`) aren't
   kept: the core reports argv, not the environment.
 - Only the layout's copy records: in a layout without this mod's block,
