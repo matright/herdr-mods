@@ -1,15 +1,17 @@
 // command-done: the rules, kept apart from the view. The shell hook
-// (command-done.zsh) labels its own terminal with one JSON event when a command
+// (command-done.zsh) labels its own terminal with one JSON event per command that
 // took a while; this decides whether that event becomes a toast and what it says.
 
 import { readTextFile, appHome, settings } from "herdr";
 
-// The label the shell hook sets on its own terminal (hc label "$HC_TERMINAL_ID" ...).
+// The labels the shell hook sets on its own terminal, one per event:
+// `command-done.event.<shell pid>-<n>` (and `command-done.event` from the first version).
 export const LABEL = "command-done.event";
+export const isEventKey = (k) => k === LABEL || k.startsWith(`${LABEL}.`);
 
-// Programs that are interactive or full screen (editors, pagers, monitors,
-// remote shells, multiplexers, agents, REPLs): finishing them is the person
-// leaving them, not a result worth a toast.
+// Always left alone, whatever their arguments: full-screen and interactive tools
+// (editors, pagers, monitors, multiplexers, TUIs). Finishing them is the person
+// leaving them, not a result worth a toast. `ignore` in settings replaces this list.
 export const DEFAULT_IGNORE = [
   // editors
   "vi", "vim", "nvim", "view", "vimdiff", "nvimdiff", "nano", "pico", "emacs", "emacsclient",
@@ -17,25 +19,82 @@ export const DEFAULT_IGNORE = [
   // pagers and docs
   "less", "more", "most", "man", "info", "tldr",
   // monitors
-  "top", "htop", "btop", "btm", "atop", "glances", "nvtop", "watch", "iftop", "nethogs",
-  // remote shells and sessions
-  "ssh", "mosh", "telnet", "sftp", "ftp", "et", "tmux", "screen", "zellij", "hc", "herdr",
-  // shells
-  "sh", "bash", "zsh", "fish", "nu", "dash", "ksh", "tcsh", "csh", "xonsh", "pwsh", "su",
-  // agents
-  "claude", "codex", "gemini", "aider", "opencode", "cursor-agent", "agent", "amp", "copilot",
-  "goose", "crush", "qwen", "kiro", "kiro-cli", "droid", "pi", "cline",
+  "top", "htop", "btop", "btm", "atop", "glances", "nvtop", "watch", "iftop", "nethogs", "bpytop",
+  // multiplexers
+  "tmux", "screen", "zellij", "herdr",
   // TUIs
-  "lazygit", "lazydocker", "tig", "gitui", "k9s", "yazi", "ranger", "nnn", "lf", "mc",
-  "fzf", "sk", "ncdu", "gdu", "visidata", "vd", "btop", "bpytop",
-  // REPLs and database shells
-  "ipython", "irb", "ghci", "psql", "mysql", "mariadb", "sqlite3", "redis-cli", "mongosh",
-  "pgcli", "mycli", "litecli", "usql",
+  "lazygit", "lazydocker", "tig", "gitui", "k9s", "yazi", "ranger", "nnn", "lf",
+  "fzf", "sk", "ncdu", "gdu", "visidata", "vd",
 ];
 
-// Interpreters that are a REPL only when run with no arguments: `python` alone is
-// ignored, `python train.py` is not.
-const BARE_REPLS = ["python", "python3", "node", "bun", "deno", "ruby", "lua", "R", "julia", "erl", "iex", "scala", "clj", "php"];
+// Left alone only when run interactively; with work to do they get a toast:
+// `bash` vs `bash ./deploy.sh`, `ssh host` vs `ssh host make`, `psql db` vs
+// `psql -f x.sql` / `mysql < dump.sql`, `claude` vs `claude -p …`, `python` vs
+// `python train.py`, `mc` vs `mc mirror …`. Each rule gets the step's arguments
+// (redirections left out) and whether its input is redirected or piped, and says
+// whether that run is interactive.
+
+// Any of these options given: `-c`, `-cfoo`, `--command`, `--command=foo`.
+function hasFlag(args, flags) {
+  return args.some((a) => flags.some((f) => a === f
+    || (f.startsWith("--") ? a.startsWith(`${f}=`) : !a.startsWith("--") && a.startsWith(f) && a.length > 2)));
+}
+// The arguments that aren't options (nor values of the options given).
+function positionals(args, valueFlags = []) {
+  const out = [];
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i];
+    if (a === "--") { out.push(...args.slice(i + 1)); break; }
+    if (a.startsWith("-") && a.length > 1) {
+      if (valueFlags.includes(a)) i++;
+      continue;
+    }
+    out.push(a);
+  }
+  return out;
+}
+const SHELL = (args, input) => !input && !hasFlag(args, ["-c"]) && positionals(args).length === 0;
+const REPL = (args, input) => !input && !hasFlag(args, ["-c", "-m", "-e", "-p", "-r", "--eval", "--print"]) && positionals(args).length === 0;
+const SSH_VALUES = ["-b", "-c", "-D", "-E", "-e", "-F", "-I", "-i", "-J", "-L", "-l", "-m", "-O", "-o", "-p", "-Q", "-R", "-S", "-W", "-w"];
+const REMOTE = (args) => positionals(args, SSH_VALUES).length <= 1; // the host alone: a session
+const DB = (flags) => (args, input) => !input && !hasFlag(args, flags);
+const AGENT = (args) => !hasFlag(args, ["-p", "--print", "--prompt", "-x", "--execute", "-m", "--message"])
+  && !["exec", "run"].includes(positionals(args)[0]);
+export const INTERACTIVE = {
+  // shells
+  sh: SHELL, bash: SHELL, zsh: SHELL, fish: SHELL, nu: SHELL, dash: SHELL, ksh: SHELL,
+  tcsh: SHELL, csh: SHELL, xonsh: SHELL, pwsh: SHELL,
+  su: (args) => !hasFlag(args, ["-c", "--command"]),
+  // REPLs
+  python: REPL, python3: REPL, node: REPL, bun: REPL, ruby: REPL, lua: REPL, R: REPL, julia: REPL,
+  erl: REPL, iex: REPL, scala: REPL, clj: REPL, ipython: REPL, irb: REPL, ghci: REPL,
+  deno: (args, input) => !input && (args.length === 0 || args[0] === "repl"),
+  php: (args, input) => !input && (args.length === 0 || args.includes("-a")),
+  // remote sessions
+  ssh: REMOTE, mosh: REMOTE, et: REMOTE,
+  telnet: (_args, input) => !input,
+  ftp: (_args, input) => !input,
+  sftp: (args, input) => !input && !hasFlag(args, ["-b"]),
+  // database shells
+  psql: DB(["-c", "-f", "--command", "--file"]),
+  usql: DB(["-c", "-f", "--command", "--file"]),
+  pgcli: DB(["-e", "--execute"]),
+  mysql: DB(["-e", "--execute"]),
+  mariadb: DB(["-e", "--execute"]),
+  mycli: DB(["-e", "--execute"]),
+  litecli: DB(["-e", "--execute"]),
+  sqlite3: (args, input) => !input && positionals(args).length <= 1, // `sqlite3 db "select …"` does work
+  "redis-cli": (args, input) => !input && positionals(args, ["-h", "-p", "-a", "-n", "-u", "-s", "--user", "--pass"]).length === 0,
+  mongosh: (args, input) => !input && !hasFlag(args, ["--eval", "-f", "--file"]) && !positionals(args).some((a) => a.endsWith(".js")),
+  // agents: a one-shot prompt (-p, --print…) or an `exec` / `run` subcommand does work
+  claude: AGENT, codex: AGENT, gemini: AGENT, aider: AGENT, opencode: AGENT, "cursor-agent": AGENT,
+  agent: AGENT, amp: AGENT, copilot: AGENT, goose: AGENT, crush: AGENT, qwen: AGENT, kiro: AGENT,
+  "kiro-cli": AGENT, droid: AGENT, pi: AGENT, cline: AGENT,
+  // Midnight Commander alone; `mc mirror …` is MinIO's client
+  mc: (args) => args.length === 0,
+  // hc alone (its picker) or attached to a terminal; `hc run …` waits for work
+  hc: (args) => args.length === 0 || args[0] === "attach",
+};
 
 // Words in front of the real program, skipped when naming it.
 const PREFIXES = new Set(["sudo", "doas", "nohup", "time", "command", "builtin", "exec", "noglob", "nocorrect", "nice", "env", "caffeinate", "-", "!",
@@ -116,13 +175,20 @@ export function parseEvent(value) {
   }
 }
 
-// The simple commands of a command line, each as its words (rough: split on
+// The simple commands of a command line, each as { words, piped } (rough: split on
 // ; && || | & and newlines, outside quotes; good enough to name a program).
+// `piped`: its input comes from the step before (`cat x | mysql`).
 function steps(cmd) {
   const out = [];
-  let words = [], word = "", quote = null;
+  let words = [], word = "", quote = null, piped = false, nextPiped = false;
   const endWord = () => { if (word) words.push(word); word = ""; };
-  const endStep = () => { endWord(); if (words.length) out.push(words); words = []; };
+  const endStep = () => {
+    endWord();
+    if (words.length) out.push({ words, piped });
+    words = [];
+    piped = nextPiped;
+    nextPiped = false;
+  };
   for (let i = 0; i < cmd.length; i++) {
     const c = cmd[i];
     if (quote) {
@@ -139,18 +205,29 @@ function steps(cmd) {
       }
       word += cmd.slice(i, j + 1);
       i = j;
-    }
-    else if (c === "\\" && i + 1 < cmd.length) word += cmd[++i];
+    } else if (c === "\\" && i + 1 < cmd.length) word += cmd[++i];
     else if (/\s/.test(c) && c !== "\n") endWord();
-    else if (c === ";" || c === "|" || c === "&" || c === "\n" || c === "(" || c === ")" || c === "{" || c === "}") endStep();
+    else if ((c === "<" || c === ">") && word && !/^[0-9]+$/.test(word) && !/[<>&]$/.test(word)) {
+      endWord(); // `mysql<dump.sql`: the redirection starts a word (`2>` stays one)
+      word = c;
+    }
+    else if (c === "|") {
+      if (cmd[i + 1] === "|") i++; // ||
+      else {
+        nextPiped = true; // | and |&
+        if (cmd[i + 1] === "&") i++;
+      }
+      endStep();
+    } else if (c === ";" || c === "&" || c === "\n" || c === "(" || c === ")" || c === "{" || c === "}") endStep();
     else word += c;
   }
   endStep();
   return out;
 }
 
-// The program a step runs: past VAR=value, sudo, env, time...; its base name.
-function program(words) {
+// The program a step runs (past VAR=value, sudo, env, time...; its base name), its
+// arguments (redirections left out) and whether its input is redirected or piped.
+function program({ words, piped }) {
   let i = 0;
   for (; i < words.length; i++) {
     const w = words[i];
@@ -161,13 +238,32 @@ function program(words) {
   }
   const w = words[i];
   if (!w || NO_PROGRAM.has(w)) return null;
-  return { name: w.split("/").pop(), bare: i === words.length - 1 };
+  const rest = words.slice(i + 1);
+  let input = piped;
+  const args = [];
+  for (let j = 0; j < rest.length; j++) {
+    const a = rest[j];
+    const redir = /^[0-9]*(<<<|<<|<>|<|>>|>\||>|&>>|&>)/.exec(a);
+    if (redir) {
+      if (redir[1].startsWith("<")) input = true;
+      if (a === redir[0]) j++; // `< file`: the next word is the file
+      continue;
+    }
+    args.push(a);
+  }
+  return { name: w.split("/").pop(), args, input };
 }
 
-// What the toast is called after, and whether the line runs something to leave alone.
-export function describe(cmd, ignore) {
+// A step to leave alone: an always-ignored program, or an interactive-only one run
+// interactively.
+const leaveAlone = (p, ignore) => ignore.has(p.name) || Boolean(INTERACTIVE[p.name]?.(p.args, p.input));
+
+// What the toast is called after (from the line as typed), and whether the line runs
+// something to leave alone (in the typed line or the alias-expanded one).
+export function describe(cmd, ignore, run = "") {
   const progs = steps(cmd).map(program).filter(Boolean);
-  const ignored = progs.some((p) => ignore.has(p.name) || (p.bare && BARE_REPLS.includes(p.name)));
+  const expanded = run && run !== cmd ? steps(run).map(program).filter(Boolean) : [];
+  const ignored = [...progs, ...expanded].some((p) => leaveAlone(p, ignore));
   const main = progs.find((p) => !SETUP.has(p.name)) ?? progs[0];
   return { name: main?.name ?? "command", ignored };
 }
@@ -185,13 +281,13 @@ function clip(text, max) {
   return one.length > max ? `${one.slice(0, max - 1)}…` : one;
 }
 
-// Decide what to do with one event: { skip: reason } or { toast }.
+// Decide what to do with one event: { skip: reason } or { name, toast }.
 export function decide(e, cfg, nowSec) {
   if (!cfg.enabled) return { skip: "disabled" };
   if (e.secs < cfg.min_seconds) return { skip: "short" };
   if (typeof e.at === "number" && nowSec - e.at > cfg.max_age_seconds) return { skip: "stale" };
   if (e.sig && QUIET_SIGNALS.has(e.sig)) return { skip: `signal ${e.sig}` };
-  const d = describe(e.cmd, cfg.ignore);
+  const d = describe(e.cmd, cfg.ignore, typeof e.run === "string" ? e.run : "");
   if (d.ignored) return { skip: "ignored" };
   const ok = e.code === 0;
   const title = ok

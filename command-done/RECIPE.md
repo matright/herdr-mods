@@ -43,11 +43,26 @@ toast" (`command-done.test`: an `info` toast "command-done is on").
 **How it behaves:**
 - A toast only when all hold: `command_done.enabled` isn't false; the command
   ran ≥ `min_seconds` (30); the event is ≤ `max_age_seconds` (600) old; no
-  program in the line is in the ignore list (and no bare REPL: python,
-  python3, node, bun, deno, ruby, lua, R, julia, erl, iex, scala, clj, php
-  with no arguments); it wasn't ended by INT/TSTP/STOP/TTIN/TTOU; and the
+  program in the line, as typed (`cmd`) or alias-expanded (`run`), is left
+  alone; it wasn't ended by INT/TSTP/STOP/TTIN/TTOU; and the
   person isn't looking: not (`window().active && window().visible` and
   `(focused().shown ?? focused().terminal) === address`).
+- Left alone: a program in the always list (`ignore`, default
+  `DEFAULT_IGNORE`: editors, pagers, monitors, multiplexers, TUIs; plus
+  `also_ignore`), or one in the built-in `INTERACTIVE` map whose rule says
+  this run is a session. Each rule gets the step's arguments (redirections
+  taken out) and whether its input is redirected (`<`, `<<`, piped in):
+  shells without a script / `-c` / input; REPLs without a file or
+  `-c/-m/-e/-p/-r/--eval/--print`; deno bare or `repl`, php bare or `-a`;
+  ssh/mosh/et with at most the host (SSH's value flags skipped); telnet/ftp
+  without input, sftp also without `-b`; psql/usql without `-c/-f`,
+  mysql/mariadb/pgcli/mycli/litecli without `-e/--execute`, each without
+  input; sqlite3 with at most a database; redis-cli with no command;
+  mongosh without `--eval/-f/*.js`; agents without
+  `-p/--print/--prompt/-x/--execute/-m/--message` or an `exec`/`run`
+  subcommand; mc and hc bare (hc also `attach`). `ignore` doesn't change
+  the map; a name in `ignore`/`also_ignore` is left alone whatever the
+  rule says.
 - Sound: `playSound("done")` with every toast, unless `command_done.sound` is
   false or `sounds.enabled` is false in settings.json.
 - Click: `pane.focus {terminal}` when `panes()` has a pane with that terminal
@@ -63,9 +78,21 @@ toast" (`command-done.test`: an `info` toast "command-done is on").
   because the person was looking never become pending.
 - Badge and height follow the count, called only on change: `setBadge`, and
   `run("layout.resize", {id: <own block id, found in layout()>, px: 28 | 0})`
-  (only with props `sidebar: true` and not `collapse: false`).
-- Each event is acted on once: its id goes into `localStorage` `handled`
-  (pruned after 24 h) before anything awaits, and the label is removed.
+  (only with props `sidebar: true`; with `collapse: false` the target is
+  always 28, so a row shrunk earlier comes back). Each sidebar copy sizes
+  its own block; only the owner sets the badge, and clears it in `close()`.
+- One owner: every copy calls `claim()` at start and every 5 s. It reads
+  `appHome()/data/command-done/owner.json` (`{id, at}`); if another id
+  renewed it under 15 s ago this copy isn't the owner, else it writes
+  `{id: <own uid>, at: now}` with `writeTextFile(file, text, <text read>)`
+  (compare-and-swap: a racing copy's write fails). Only the owner reads the
+  labels, tidies pending, sets the badge and answers `command-done.test` /
+  `open`. `close()`: the owner sets `setBadge(null)` and writes
+  `{id: null, at: 0}` the same way, so the next copy takes over at once.
+- Each event is acted on once per Herdr app: its id goes into shared state
+  `command-done.handled` (`{id: ms}`, pruned after 24 h) before anything
+  awaits (shared state reads back synchronously), pending is deduped by id,
+  and the labels read are removed by key in one `hc label` call.
 - Program name: split the line into steps on `; & | ( ) { }` and newlines
   outside quotes (`${…}` and `$(…)` stay inside their word); in each step skip `VAR=value` words, prefixes (sudo, doas,
   nohup, time, command, builtin, exec, noglob, nocorrect, nice, env,
@@ -78,29 +105,52 @@ toast" (`command-done.test`: an `info` toast "command-done is on").
 
 **Built from:**
 - `mods/command-done/command-done.zsh`, sourced from `~/.zshrc` with
-  `[[ -n $HC_TERMINAL_ID && -r <file> ]] && source <file>`. Returns at once
-  unless `HC_TERMINAL_ID` is set, the shell is interactive, `TMUX`/`STY` are
-  unset, `hc` is on PATH and it isn't loaded already. `zmodload` zsh/datetime
-  (`EPOCHREALTIME`, `EPOCHSECONDS`). `add-zsh-hook preexec`: keep `$1` (the
-  typed line) and the start time. `add-zsh-hook precmd`: `code=$?` first
-  (zsh gives each precmd function the command's status); no start → return;
-  duration below `${HERDR_COMMAND_DONE_FLOOR:-5}` → return (no process
-  started); cut the line to 300 characters; `sig=${signals[code-128+1]}`
-  when 128 < code < 128 + `${#signals}`; build the JSON with pure parameter
-  expansion into `REPLY` (escape `\`, `"`, newline, tab; drop CR and other
-  control characters); run
-  `command hc label "$HC_TERMINAL_ID" "command-done.event=$event" &>/dev/null &!`.
-  Event: `{"id":"<terminal>-<shell pid>-<epoch>-<seq>","cmd":…,"code":N,"secs":N,"at":<epoch>[,"sig":"INT"]}`.
+  `[[ -n $HC_TERMINAL_ID && -r <file> ]] && source <file>`, `<file>` being
+  `${HERDR_APP_HOME:-$HOME/.config/herdr-app}/mods/command-done/command-done.zsh`.
+  Returns at once unless `${HC_TERMINAL_ID-}` is set, the shell is
+  interactive, `${TMUX-}`/`${STY-}` are empty and `hc` is in `$commands`.
+  No "loaded already" guard: sourcing again redefines the functions and
+  `add-zsh-hook` doesn't add them twice. `zmodload` zsh/datetime
+  (`EPOCHREALTIME`, `EPOCHSECONDS`) and zsh/parameter (`jobstates`,
+  `jobtexts`). Every function starts with `emulate -L zsh`.
+  `add-zsh-hook preexec`: with `hist_ignore_space` set and `$1` starting
+  with whitespace, return without a start time. Else keep `$1` (typed) and
+  `$3` (aliases expanded) and the start. For `fg`, `fg %n` or a lone `%n` /
+  `%+` / `%-` / `%str` / `%?str`, resolve the job number from
+  `jobstates`/`jobtexts` and, if the shell saved that job, take its start,
+  `$1` and `$3` instead. `add-zsh-hook precmd`: `local code=$?` first, before
+  `emulate` (zsh gives each precmd function the command's status); forget
+  saved jobs no longer in `jobstates`; no start → return;
+  `sig=${signals[code-128+1]}` when 128 < code < 128 + `${#signals}`, unless
+  it's EXIT/ZERR/DEBUG/ERR; on TSTP/STOP/TTIN/TTOU save
+  `start\tcmd\trun` under the current (`+`) job and return; duration below
+  `${HERDR_COMMAND_DONE_FLOOR:-5}` → return (no process started); cut both
+  lines to 300 characters; `(( ++seq ))`; build the JSON with pure
+  parameter expansion into `REPLY` (escape `\`, `"`, newline, tab; drop
+  other control characters). Key `command-done.event.$$-$seq`; past 20, also
+  `command-done.event.$$-$((seq-20))=` to drop this shell's oldest. Then, in
+  `{ … } &>/dev/null &!`: up to 10 times, `hc get "$terminal" --json`; go on
+  if `"foreground":{…"pid":N}` has N = `$$` or there is no `foreground`;
+  else `sleep 0.2` and retry; give up (no label) after 10;
+  `command hc label "$terminal" "$key=$event" $drop`.
+  Event: `{"id":"<terminal>-<shell pid>-<epoch>-<seq>","cmd":…,"run":…,"code":N,"secs":N,"at":<epoch>[,"sig":"INT"]}`.
 - `mods/command-done/main.js`: a `View`. Props `{popup: true}`: the popup
   (`Popup` class, reads shared `command-done.pending`). Otherwise `init`:
-  return under `checking()`; `cx.timer.every(1000)` tick; a `nextCommand()`
-  loop for `test` and `open`; render the item when props `sidebar` is true,
-  else `div()`. Tick: `tidy()` (pending, badge, height), then collect terminals with the label (skip one whose
-  same value was just removed, for 30 s, since `terminals()` lags); then in
-  one `cx.spawn`, `loadConfig()` once and handle each. Handle: decide, maybe
-  `notify` + `playSound` + add to pending, append `{at, terminal, id, outcome, window, focus}`
-  to `localStorage` `log` (last 20), then `hc(["label", address, "command-done.event="])`.
-- `mods/command-done/core.js`: `LABEL`, `DEFAULT_IGNORE`, `loadConfig()`
+  return under `checking()`; `claim()` now and every 5 s;
+  `cx.timer.every(1000)` tick; a `nextCommand()` loop for `test` and `open`
+  (acted on by the owner only); render the item when props `sidebar` is
+  true, else `div()`. Its own block in `layout()`: `content.mod ===
+  "command-done"` and the same `props.sidebar`. Tick: `tidy()` (pending,
+  badge, height), then, on the owner, collect every `isEventKey` label of
+  each terminal (skip a key whose same value was just removed, for 30 s,
+  since `terminals()` lags); then in one `cx.spawn`, `loadConfig()` once and
+  handle each terminal. Handle: per label, claim the id in `handled`, decide,
+  maybe `notify` + `playSound` + add to pending (if the id isn't there),
+  append `{at, terminal, id, outcome, window, focus}` to `localStorage` `log`
+  (last 20); then one `hc(["label", address, "<key>=", …])` for exactly the
+  keys read.
+- `mods/command-done/core.js`: `LABEL`, `isEventKey` (the key or
+  `LABEL.`-prefixed), `DEFAULT_IGNORE`, `INTERACTIVE`, `loadConfig()`
   (reads `appHome()/settings.json` with `readTextFile`, plain JSON then a
   comment/trailing-comma tolerant parse; `settings()` would drop the key),
   `parseEvent`, `describe`, `duration`, `decide` (returns `{skip}` or
@@ -140,7 +190,21 @@ toast" (`command-done.test`: an `info` toast "command-done is on").
   change when checking from outside.
 - Don't fork for every command: no `$(…)` in the hook's fast path, and the
   JSON helper returns through `REPLY`.
-- Ignore matching uses the typed words, so aliases need their own entries.
+- Ignore matching checks the typed line and zsh's alias expansion
+  (preexec's `$3`); the title names the program from the typed line.
+  Naming splits glued redirections (`mysql<dump.sql` is mysql reading
+  input) but keeps `2>` as one word.
+- `hc get <t> --json` reports the shell as `foreground` about half a second
+  after a command ends; asked at once it still names the finished command,
+  so the hook's leak check retries for 2 s rather than asking once.
+- One label per event, never one shared key: two commands ending in the same
+  second would overwrite each other's label before the mod's tick reads it.
+- Several copies run when the block is in two layouts, or briefly across a
+  reload, and each has its own `localStorage`: keep the "already told" ids
+  in shared state and let one copy (the lease) do the work.
+- `hist_ignore_space` lines are a privacy promise: never time or label them.
+- A user's zsh options apply inside hook functions unless they
+  `emulate -L zsh`; but take `$?` before `emulate`, which resets it.
 
 **Done when:**
 - `herdr-app check ~/.config/herdr-app/mods/command-done` passes and
@@ -151,6 +215,18 @@ toast" (`command-done.test`: an `info` toast "command-done is on").
   overlay; the label is gone afterwards (`hc get <t> --json`).
 - `sleep 2` sets no label; `sleep 6` sets one that the mod logs as
   `skipped: short` and removes.
+- Two terminals whose commands end in the same second both get a toast;
+  two labels on one terminal both get one, and both labels are removed.
+- With `setopt hist_ignore_space`, ` sleep 35` (leading space) sets no
+  label. `bash -c 'sleep 35'` gets "bash finished"; a bare `bash` that you
+  exit after 35 s gets nothing.
+- With `err_return nounset ksh_arrays` and a `TRAPZERR` set, the hook still
+  reports and the trap fires only for the user's own failing commands;
+  sourcing the hook twice reports each command once.
+- ctrl-z on `sleep 35`, then `fg` (or `%1`): reported as `sleep 35`, timed
+  from the first start.
+- With `HC_TERMINAL_ID` pointing at a terminal whose foreground isn't this
+  shell, no label is set.
 - The same with the terminal focused and the window in front: logged as
   `skipped: looking`, no toast.
 - Clicking a toast goes to the terminal's tab and pane.
