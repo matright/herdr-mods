@@ -50,7 +50,8 @@ export function statusText(c, t) {
   return { text: "no sessions", color: t.dim, pulse: false, tip };
 }
 
-// The status item. As a 28 px strip right-aligned like workspace-status, or with
+// The status item. As a 28 px strip right-aligned like workspace-status (left-aligned
+// with { left: true }, for the left end of a status bar), or with
 // { sidebar: true } as a sidebar row in sheet-side's footer style (left-aligned, a
 // hairline above; on the folded rail, { narrow: true }, only the icon, centred, no hairline).
 // on: { mouseDown(e), click() }
@@ -74,7 +75,8 @@ export function statusItem(c, t, on = {}, place = {}) {
       .when(!narrow, (el) => el.px(8).border_t(1).border_color(t.border))
       .child(item);
   }
-  return h_flex().id("root").size_full().px(6).items_center().justify_end().bg(t.chrome).border_t(1).border_color(t.border).text_size(11.8)
+  return h_flex().id("root").size_full().px(6).items_center()
+    .when(place.left, (el) => el.justify_start()).when(!place.left, (el) => el.justify_end()).bg(t.chrome).border_t(1).border_color(t.border).text_size(11.8)
     .child(item);
 }
 
