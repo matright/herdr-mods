@@ -14,7 +14,9 @@ the detail in a tooltip and Activity Monitor on click.
   over 7.5 s ago (so it catches up as soon as the window shows again).
   `window()` is null during `herdr-app check`.
 - One `exec("sh", ["-c", script], { timeout: 4000 })`, local only (no `on`):
-  the script prints sections, each after a line `@@<name>`:
+  the script starts with `export LC_ALL=C` (under a decimal-comma locale
+  sysctl prints `1,30` and `13263,50M`) and prints sections, each after a
+  line `@@<name>`:
   - macOS: `sysctl vm.loadavg hw.ncpu hw.memsize kern.memorystatus_level
     kern.memorystatus_vm_pressure_level vm.swapusage 2>/dev/null` (named
     lines, `-n` off; an unknown oid only drops its own line),
@@ -44,7 +46,8 @@ the detail in a tooltip and Activity Monitor on click.
   `hw.memsize`, warn ≥ 85%. Swap used from `vm.swapusage` (`used =
   7660.75M`; K/M/G/T are binary). Linux: `MemTotal − MemAvailable` over
   `MemTotal`, warn ≥ 85%.
-- Disk: the last `df -kP` line; mount = everything after the capacity
+- Disk: the last `df -kP` line (Available may be negative on an over-full
+  GNU filesystem: accept `-` and clamp free at 0); mount = everything after the capacity
   column (may hold spaces), filesystem name may hold spaces too. Used =
   size − available (on APFS the volume's own "used" leaves out the other
   volumes of its container, so used + free would not add up; this matches

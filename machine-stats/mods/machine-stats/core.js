@@ -4,12 +4,15 @@
 // One `sh -c` per refresh. Sections start with a line `@@<name>`.
 // macOS: `/` is the sealed system snapshot (a few %); the data lives on /System/Volumes/Data.
 export const SCRIPT = {
+  // LC_ALL=C: sysctl prints "1,30" and "13263,50M" under a decimal-comma locale.
   macos: [
+    "export LC_ALL=C",
     "echo @@sysctl; sysctl vm.loadavg hw.ncpu hw.memsize kern.memorystatus_level kern.memorystatus_vm_pressure_level vm.swapusage 2>/dev/null",
     "echo @@vm_stat; vm_stat",
     "echo @@df; df -kP /System/Volumes/Data 2>/dev/null || df -kP /",
   ].join("; "),
   linux: [
+    "export LC_ALL=C",
     "echo @@loadavg; cat /proc/loadavg",
     "echo @@ncpu; getconf _NPROCESSORS_ONLN 2>/dev/null || nproc",
     "echo @@meminfo; cat /proc/meminfo",
@@ -54,9 +57,9 @@ export function parseDf(lines) {
   const rows = (lines ?? []).map((l) => l.trim()).filter(Boolean);
   const last = rows[rows.length - 1];
   if (!last || /^Filesystem/.test(last)) return null;
-  const m = /^\S+(?:\s+\S+)*?\s+(\d+)\s+(\d+)\s+(\d+)\s+\d+%\s+(\/.*)$/.exec(last);
+  const m = /^\S+(?:\s+\S+)*?\s+(\d+)\s+(\d+)\s+(-?\d+)\s+\d+%\s+(\/.*)$/.exec(last);
   if (!m) return null;
-  const total = Number(m[1]) * 1024, free = Number(m[3]) * 1024;
+  const total = Number(m[1]) * 1024, free = Math.max(0, Number(m[3])) * 1024; // GNU df: negative Available when over-full
   if (!total) return null;
   return { total, free, used: total - free, mount: m[4], pct: ((total - free) / total) * 100 };
 }

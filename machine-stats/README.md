@@ -39,7 +39,7 @@ shows nothing.
   |---|---|---|
   | load | ≥ 1 per CPU | ≥ 2 per CPU |
   | mem (macOS pressure) | state "warning" | state "critical" |
-  | mem (used, Linux) | ≥ 85% | – |
+  | mem (used: Linux, macOS fallback) | ≥ 85% | – |
   | disk | ≥ 90% | – |
 
 - Hover it for the detail: load over 1 / 5 / 15 minutes and the CPU count;
