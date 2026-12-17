@@ -178,6 +178,10 @@ recovered shell, with a status item (status bar or sidebar) and a popup.
   from `layout()`), only the glyph, in a 26 px item centred, with no
   hairline (like sheet-side's rail footer). A copy starts the first time it
   shows, so a sidebar hidden at start (Sidebar button: Hide) delays it.
+- Left-aligned status-bar variant, for an item at the left end of a status
+  row: block props `{ align: "left" }`. The strip's content starts at the
+  left (`justify_start`) and the popup opens from the item's left edge
+  instead of its right. Ignored with `sidebar: true`.
 - Click: opens the same mod with `openOverlay({mod: "claude-resume", kind:
   "popup", width: 360, height, at, props: {popup: true, fit: n}})` (`n`: the
   rows at open), `at` just above the item, right-aligned with it in a status

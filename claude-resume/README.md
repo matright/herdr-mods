@@ -186,6 +186,10 @@ otherwise (`herdr-app --help` shows it).
    }
    ```
 
+   At the left end of a status row, add `"props": { "align": "left" }` to the
+   block's `content`: the item is drawn left-aligned and its popup opens from
+   its left edge instead of its right.
+
    The mod only works while its block is in the shown layout (hidden is
    fine): the block's copy is the one that records and resumes.
 4. Running Claude sessions get their labels within seconds:

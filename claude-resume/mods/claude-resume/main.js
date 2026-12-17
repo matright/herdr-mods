@@ -334,12 +334,12 @@ export default class ClaudeResume extends View {
   }
 
   // From a click: just above the item, right-aligned with it in a status bar, left-aligned
-  // in the sidebar. From the palette: at the pointer.
+  // in the sidebar or with { align: "left" }. From the palette: at the pointer.
   open(anchor) {
     const n = tracked(terminals()).length;
     const height = popupHeight(n);
-    // In the sidebar the popup opens from the item's left edge; in a status bar, from its right.
-    const x = anchor && (this.sidebar ? anchor.x : anchor.x + anchor.width - POPUP_W);
+    // In the sidebar or left-aligned the popup opens from the item's left edge; in a status bar, from its right.
+    const x = anchor && (this.sidebar || this.left ? anchor.x : anchor.x + anchor.width - POPUP_W);
     const at = anchor ? { x: Math.max(4, x), y: Math.max(4, anchor.y - height - 6) } : "pointer";
     openOverlay({ mod: "claude-resume", kind: "popup", at, width: POPUP_W, height, props: { popup: true, fit: n } });
   }
@@ -347,9 +347,10 @@ export default class ClaudeResume extends View {
   render(cx) {
     if (this.popup) return this.popup.render(cx);
     this.sidebar = props()?.sidebar === true;
+    this.left = !this.sidebar && props()?.align === "left";
     return statusItem(counts(tracked(terminals()).map(stateOf)), theme(), {
       mouseDown: (e) => { this.anchor = e.bounds ?? { x: e.position.x - 60, y: e.position.y - 10, width: 120, height: 20 }; },
       click: () => { this.open(this.anchor); this.anchor = null; },
-    }, { sidebar: this.sidebar, narrow: this.sidebar && sidebarNarrow() });
+    }, { sidebar: this.sidebar, narrow: this.sidebar && sidebarNarrow(), left: this.left });
   }
 }
