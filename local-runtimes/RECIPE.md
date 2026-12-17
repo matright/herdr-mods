@@ -4,7 +4,7 @@ Build a mod that shows how many Docker containers run and how many Ollama
 models are loaded, each as the runtime's logo and a count in a Herdr status
 row, with the detail in a tooltip per runtime.
 
-![The status row (Herdr 0.1.21, my-main layout)](preview.png)
+![The status row (Herdr 0.1.21)](preview.png)
 
 **Reading (one process per refresh):**
 
@@ -21,16 +21,20 @@ row, with the detail in a tooltip per runtime.
   after a line `@@<name>`, a value may sit on the header line
   (`@@docker-rc 0`):
   - `docker-cli`: `command -v docker`. Only if found: `docker-context`:
-    `docker context show`; `docker-ps`: `docker ps -a --no-trunc --format
-    '{{json .}}'`, then `@@docker-rc $?`. One call for running and stopped;
-    the exit code tells an engine that's down (non-zero) from one with no
-    containers (0, no lines).
-  - `ollama-cli`: `command -v ollama`; `ollama-ps`: `curl -s -m 2
-    "$host/api/ps"`, an `echo` (the body has no final newline), then
-    `@@ollama-rc <curl's code>`. Host from `OLLAMA_HOST` (`host`,
-    `host:port` or a URL; no scheme: `http://`, no port: `:11434`;
-    `0.0.0.0` is a bind address: ask `127.0.0.1`), default
-    `127.0.0.1:11434`.
+    `docker context show`; `docker-ps`: `docker ps -a --no-trunc --size=false
+    --format '{{json .}}'`, then `@@docker-rc $?`. One call for running and
+    stopped; the exit code tells an engine that's down (non-zero) from one
+    with no containers (0, no lines). `--size=false`: a template reading
+    every field turns `--size` on, and sizing each container can take
+    seconds.
+  - `ollama-cli`: `command -v ollama`; `ollama-ps`: `curl -s --noproxy
+    127.0.0.1,localhost,::1 -m 2 "$host/api/ps"` (a proxy in `http_proxy` /
+    `ALL_PROXY` would make a running Ollama look down), an `echo` (the body
+    has no final newline), then `@@ollama-rc <curl's code>`. Host from
+    `OLLAMA_HOST`, spaces trimmed: `host`, `host:port`, `:port`
+    (`127.0.0.1`), a bare `::1` or bracketed `[::1]:port`, or a URL; no
+    scheme: `http://`, no port: `:11434`; `0.0.0.0` and `[::]` are bind
+    addresses: ask `127.0.0.1` and `[::1]`. Default `127.0.0.1:11434`.
 - A hung daemon mustn't eat the exec's budget: docker commands run under a
   small `lim N cmd…` shell function, perl forking the command and
   `kill KILL` after N s (exit 124): 1 s for `context show`, 2 s for `ps`.
@@ -74,7 +78,8 @@ row, with the detail in a tooltip per runtime.
     (sorted) a header line and its containers, indented, sorted by name:
     `name · image · status · ports`; containers outside compose last under
     `(no compose project)`, or unindented with no header when no container
-    has a project. 20 container lines at most, then `… and N more`.
+    has a project. 20 container lines at most, then `… and N more`; a project header
+    left with none of its containers is dropped.
     Unreachable: `Docker — engine not reachable (<context>)`.
   - `Ollama — N model(s) loaded` then per model `name · 4.0 GB · 100% GPU ·
     ctx 32768 · unloads in 5 min` (GB decimal, one decimal under 10);

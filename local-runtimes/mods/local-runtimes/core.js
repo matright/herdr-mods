@@ -9,8 +9,11 @@
 //   Without perl it runs unlimited.
 // - docker: one `ps -a` call (running and stopped in one go); its exit code tells an engine
 //   that's down (non-zero, 124 on time-out) from one with no containers (0, no lines).
-// - ollama: /api/ps; OLLAMA_HOST may be `host`, `host:port` or a URL (0.0.0.0 is a bind
-//   address: ask 127.0.0.1).
+//   --size=false: a format reading every field (`{{json .}}`) turns --size on, and working
+//   out each container's disk use can take seconds.
+// - ollama: /api/ps; OLLAMA_HOST may be `host`, `host:port`, `:port`, a bare or bracketed
+//   IPv6 address or a URL, spaces trimmed (0.0.0.0 and [::] are bind addresses: ask
+//   127.0.0.1 and [::1]). curl skips any http_proxy / ALL_PROXY for the loopback addresses.
 // Worst case 1 + 2 s (docker) + 2 s (curl), under the 6 s exec timeout.
 const SH = [
   "export LC_ALL=C",
@@ -19,13 +22,13 @@ const SH = [
   "echo @@docker-cli; command -v docker",
   "if command -v docker >/dev/null 2>&1; then",
   "echo @@docker-context; lim 1 docker context show 2>/dev/null",
-  "echo @@docker-ps; lim 2 docker ps -a --no-trunc --format '{{json .}}' 2>/dev/null; rc=$?; echo; echo \"@@docker-rc $rc\"",
+  "echo @@docker-ps; lim 2 docker ps -a --no-trunc --size=false --format '{{json .}}' 2>/dev/null; rc=$?; echo; echo \"@@docker-rc $rc\"",
   "fi",
   "echo @@ollama-cli; command -v ollama",
-  'h="${OLLAMA_HOST:-127.0.0.1:11434}"',
-  'case "$h" in *://*) ;; *) case "$h" in *:*) h="http://$h" ;; *) h="http://$h:11434" ;; esac ;; esac',
-  'h="${h%/}"; case "$h" in *://0.0.0.0*) h="${h%%://*}://127.0.0.1${h#*://0.0.0.0}" ;; esac',
-  'echo @@ollama-ps; curl -s -m 2 "$h/api/ps" 2>/dev/null; rc=$?; echo; echo "@@ollama-rc $rc"',
+  'h="$(printf %s "${OLLAMA_HOST:-}" | tr -d " \\t\\r\\n")"; [ -n "$h" ] || h=127.0.0.1:11434',
+  'case "$h" in *://*) ;; \\[*\\]:*) h="http://$h" ;; \\[*\\]) h="http://$h:11434" ;; *:*:*) h="http://[$h]:11434" ;; :*) h="http://127.0.0.1$h" ;; *:*) h="http://$h" ;; *) h="http://$h:11434" ;; esac',
+  'h="${h%/}"; case "$h" in *://0.0.0.0*) h="${h%%://*}://127.0.0.1${h#*://0.0.0.0}" ;; *://\\[::\\]*) h="${h%%://*}://[::1]${h#*://\\[::\\]}" ;; esac',
+  'echo @@ollama-ps; curl -s --noproxy 127.0.0.1,localhost,::1 -m 2 "$h/api/ps" 2>/dev/null; rc=$?; echo; echo "@@ollama-rc $rc"',
 ].join("\n");
 
 export const SCRIPT = { macos: SH, linux: SH };
@@ -213,7 +216,10 @@ function dockerItem(d) {
       break;
     }
   }
-  tip.push(...lines.slice(0, cut));
+  const kept = lines.slice(0, cut);
+  // A project header left with none of its containers goes too.
+  while (kept.length && !kept[kept.length - 1].includes(" · ")) kept.pop();
+  tip.push(...kept);
   if (shown > MAX_LINES) tip.push(`… and ${run.length - MAX_LINES} more`);
   return { id: "docker", icon: "docker", text: String(run.length), level: troubled ? "warn" : "ok", tip: tip.join("\n") };
 }

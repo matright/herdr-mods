@@ -60,8 +60,9 @@ It refreshes every 10 seconds with one `sh -c` (`docker context show`,
 `docker ps -a` and a `curl` to `/api/ps`), and skips the refresh while the
 Herdr window isn't on screen (minimized, hidden, covered, another Space); it
 catches up as soon as the window shows again. A Docker engine that hangs is
-given 2 seconds, Ollama 2 seconds. Ollama is asked at `OLLAMA_HOST` if
-Herdr's environment sets it, else `127.0.0.1:11434`.
+given 3 seconds at most (1 for `context show`, 2 for `ps`), Ollama 2 seconds.
+Ollama is asked at `OLLAMA_HOST` if Herdr's environment sets it, else
+`127.0.0.1:11434`, never through a proxy set in `http_proxy` / `ALL_PROXY`.
 
 ## Install
 
