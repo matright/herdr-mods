@@ -185,7 +185,7 @@ recovered shell, with a status item (status bar or sidebar) and a popup.
 - Click: opens the same mod with `openOverlay({mod: "claude-resume", kind:
   "popup", width: 360, height, at, props: {popup: true, fit: n}})` (`n`: the
   rows at open), `at` just above the item, right-aligned with it in a status
-  bar and left-aligned in the sidebar, from the `on_mouse_down` event's
+  bar and left-aligned in the sidebar (or with `align: "left"`), from the `on_mouse_down` event's
   `bounds`. Read the props with `props()`, not
   `init`'s argument.
 
