@@ -1,8 +1,8 @@
 # machine-stats
 
 A status-bar item for Herdr with this computer's load, memory and disk use,
-each as a short label, a small bar and the number, in the same style as the
-usage-limits bars:
+after a small chip glyph, each as a short label, a small bar and the number,
+in the same style as the usage-limits bars:
 
 ```
 load ▬▬ 2.9   mem ▬▬ 12%   disk ▬▬ 41%
@@ -42,6 +42,8 @@ shows nothing.
   | mem (used: Linux, macOS fallback) | ≥ 85% | – |
   | disk | ≥ 90% | – |
 
+- The chip glyph takes the worst color of the three, so trouble shows at a
+  glance even with the numbers out of view.
 - Hover it for the detail: load over 1 / 5 / 15 minutes and the CPU count;
   memory pressure and its state, memory used of total in GB and swap used
   (macOS); disk used of total and free in GB with the mount point.
@@ -60,7 +62,7 @@ Finder and the drive's label count them.
 Your Herdr home is `~/.config/herdr-app` unless `HERDR_APP_HOME` says
 otherwise (`herdr-app --help` shows it).
 
-1. Copy `mods/machine-stats/` (`main.js`, `ui.js`, `core.js`, `mod.json`)
+1. Copy `mods/machine-stats/` (`main.js`, `ui.js`, `core.js`, `cpu.svg`, `mod.json`)
    into `<herdr home>/mods/`.
 2. Check it:
 
@@ -69,14 +71,14 @@ otherwise (`herdr-app --help` shows it).
    ```
 
 3. Add a block to a status row of your own layout (a `layout.clone`, never
-   a shipped one). It is left-aligned and about 312 px wide at Herdr's
+   a shipped one). It is left-aligned and about 336 px wide at Herdr's
    default zoom:
 
    ```json
    {
      "id": "machine-stats",
      "type": "block",
-     "size": { "px": 312 },
+     "size": { "px": 336 },
      "content": { "mod": "machine-stats", "props": { "border": false } }
    }
    ```
