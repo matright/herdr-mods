@@ -1,0 +1,8 @@
+{
+  "place": "none",
+  "title": "Command done",
+  "palette": [
+    { "title": "Finished commands", "command": "command-done.open", "words": "long command finished failed pending done" },
+    { "title": "Command done: test toast", "command": "command-done.test", "words": "long command finished notify toast" }
+  ]
+}
