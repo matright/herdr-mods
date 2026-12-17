@@ -1,0 +1,241 @@
+// local-runtimes: what to run and how to read it. Pure: no herdr, no gpui, so node can
+// test it (`node --test` or a quick import) against real command output.
+
+// One `sh -c` per refresh, the same on macOS and Linux. Sections start with a line `@@<name>`.
+// - PATH: a GUI process may start without Homebrew's folders, where colima's docker and
+//   ollama live; Docker Desktop / OrbStack / Rancher may put their CLI under ~.
+// - lim: runs a command with a time limit (macOS has no `timeout`): perl forks it and kills
+//   it after N seconds (exit 124). Not `alarm; exec`: docker is Go, and Go ignores SIGALRM.
+//   Without perl it runs unlimited.
+// - docker: one `ps -a` call (running and stopped in one go); its exit code tells an engine
+//   that's down (non-zero, 124 on time-out) from one with no containers (0, no lines).
+// - ollama: /api/ps; OLLAMA_HOST may be `host`, `host:port` or a URL (0.0.0.0 is a bind
+//   address: ask 127.0.0.1).
+// Worst case 1 + 2 s (docker) + 2 s (curl), under the 6 s exec timeout.
+const SH = [
+  "export LC_ALL=C",
+  'export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH:$HOME/.docker/bin:$HOME/.orbstack/bin:$HOME/.rd/bin"',
+  "lim() { if command -v perl >/dev/null 2>&1; then perl -e 'my $t = shift; my $p = fork; die unless defined $p; if (!$p) { exec @ARGV; exit 127 } local $SIG{ALRM} = sub { kill \"KILL\", $p; waitpid $p, 0; exit 124 }; alarm $t; waitpid $p, 0; exit($? & 127 ? 128 + ($? & 127) : $? >> 8)' \"$@\"; else shift; \"$@\"; fi; }",
+  "echo @@docker-cli; command -v docker",
+  "if command -v docker >/dev/null 2>&1; then",
+  "echo @@docker-context; lim 1 docker context show 2>/dev/null",
+  "echo @@docker-ps; lim 2 docker ps -a --no-trunc --format '{{json .}}' 2>/dev/null; rc=$?; echo; echo \"@@docker-rc $rc\"",
+  "fi",
+  "echo @@ollama-cli; command -v ollama",
+  'h="${OLLAMA_HOST:-127.0.0.1:11434}"',
+  'case "$h" in *://*) ;; *) case "$h" in *:*) h="http://$h" ;; *) h="http://$h:11434" ;; esac ;; esac',
+  'h="${h%/}"; case "$h" in *://0.0.0.0*) h="${h%%://*}://127.0.0.1${h#*://0.0.0.0}" ;; esac',
+  'echo @@ollama-ps; curl -s -m 2 "$h/api/ps" 2>/dev/null; rc=$?; echo; echo "@@ollama-rc $rc"',
+].join("\n");
+
+export const SCRIPT = { macos: SH, linux: SH };
+
+// Splits the output into sections. A header may carry a value on its own line
+// (`@@docker-rc 0`): that goes in `<name>` as the only line.
+export function sections(text) {
+  const out = {};
+  let name = "head";
+  for (const line of String(text ?? "").split("\n")) {
+    const m = /^@@([\w-]+)(?:[ \t]+(.*?))?\s*$/.exec(line);
+    if (m) {
+      name = m[1];
+      out[name] = m[2] != null ? [m[2]] : [];
+    } else (out[name] ??= []).push(line);
+  }
+  return out;
+}
+
+const firstLine = (lines) => (lines ?? []).map((l) => l.trim()).find(Boolean) ?? null;
+const rcOf = (lines) => {
+  const n = Number(firstLine(lines));
+  return Number.isInteger(n) ? n : null;
+};
+
+// `docker ps --format '{{json .}}'`'s Labels is every label as `k=v` joined by commas, and a
+// value may hold commas itself (com.docker.compose.depends_on lists services). So only look
+// for the one label: at the start or after a comma, the exact key, the value up to the next
+// comma (compose project names can't hold one).
+export function composeProject(labels) {
+  const m = /(?:^|,)com\.docker\.compose\.project=([^,]*)/.exec(String(labels ?? ""));
+  return m && m[1] ? m[1] : null;
+}
+
+// Ports "0.0.0.0:8787->8787/tcp, [::]:8787->8787/tcp, 5432/tcp" -> [":8787"]: only the
+// published ones (with "->"), host side, IPv4 and IPv6 of the same port once; "/udp" kept.
+export function hostPorts(ports) {
+  const out = [];
+  for (const part of String(ports ?? "").split(",")) {
+    const m = /:(\d+(?:-\d+)?)->[\d-]+\/(\w+)/.exec(part.trim());
+    if (!m) continue;
+    const p = `:${m[1]}${m[2] === "tcp" ? "" : `/${m[2]}`}`;
+    if (!out.includes(p)) out.push(p);
+  }
+  return out;
+}
+
+const ACTIVE = new Set(["running", "restarting", "paused"]);
+const STOPPED = new Set(["exited", "dead"]);
+
+function parseContainer(line) {
+  let c;
+  try {
+    c = JSON.parse(line);
+  } catch {
+    return null;
+  }
+  if (!c || typeof c !== "object") return null;
+  const state = String(c.State ?? "").toLowerCase();
+  const status = String(c.Status ?? "");
+  const health = String(c.HealthStatus ?? "").toLowerCase() || (/\(unhealthy\)/.test(status) ? "unhealthy" : /\(healthy\)/.test(status) ? "healthy" : "");
+  return {
+    name: String(c.Names ?? c.ID ?? "?").split(",")[0],
+    image: String(c.Image ?? ""),
+    state,
+    status,
+    health,
+    ports: hostPorts(c.Ports),
+    project: composeProject(c.Labels),
+  };
+}
+
+function parseDocker(s) {
+  if (!firstLine(s["docker-cli"])) return null; // no docker CLI: hidden
+  const context = firstLine(s["docker-context"]);
+  const rc = rcOf(s["docker-rc"]);
+  if (rc !== 0) return { up: false, context };
+  const all = (s["docker-ps"] ?? []).map((l) => l.trim()).filter((l) => l.startsWith("{")).map(parseContainer).filter(Boolean);
+  const running = all.filter((c) => ACTIVE.has(c.state));
+  const stopped = all.filter((c) => STOPPED.has(c.state)).length;
+  return { up: true, context, running, stopped };
+}
+
+function parseModel(m) {
+  if (!m || typeof m !== "object") return null;
+  const num = (v) => (typeof v === "number" && Number.isFinite(v) ? v : null);
+  const expires = m.expires_at ? Date.parse(m.expires_at) : NaN;
+  return {
+    name: String(m.name ?? m.model ?? "?"),
+    size: num(m.size),
+    vram: num(m.size_vram),
+    ctx: num(m.context_length),
+    expires: Number.isFinite(expires) ? expires : null,
+  };
+}
+
+function parseOllama(s) {
+  const cli = Boolean(firstLine(s["ollama-cli"]));
+  let body = null;
+  if (rcOf(s["ollama-rc"]) === 0) {
+    try {
+      body = JSON.parse((s["ollama-ps"] ?? []).join("\n"));
+    } catch {
+      body = null;
+    }
+  }
+  const up = Boolean(body && Array.isArray(body.models));
+  if (!up) return cli ? { up: false } : null; // neither CLI nor server: hidden
+  return { up: true, models: body.models.map(parseModel).filter(Boolean) };
+}
+
+// Script output -> { docker: null | { up, context, running: [...], stopped },
+// ollama: null | { up, models: [...] } }, or null when neither is here (or the platform
+// has no script).
+export function parse(platform, stdout) {
+  if (!SCRIPT[platform]) return null;
+  const s = sections(stdout);
+  const r = { docker: parseDocker(s), ollama: parseOllama(s) };
+  return r.docker || r.ollama ? r : null;
+}
+
+const NONE = "–";
+const MAX_LINES = 20; // containers listed in the tooltip, then "… and N more"
+
+const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+// Decimal GB as `ollama ps` shows; one decimal under 10.
+export const gb = (b) => `${(b / 1e9).toFixed(b / 1e9 < 10 ? 1 : 0)} GB`;
+
+// As `ollama ps`'s PROCESSOR column: share of the model in system memory vs on the GPU.
+export function processor(size, vram) {
+  if (size == null || vram == null) return null;
+  if (vram === 0) return "100% CPU";
+  if (vram === size) return "100% GPU";
+  if (vram > size || size === 0) return null;
+  const cpu = Math.round(((size - vram) / size) * 100);
+  return `${cpu}%/${100 - cpu}% CPU/GPU`;
+}
+
+// expires_at -> when the model leaves memory. keep_alive -1 sets it centuries ahead.
+export function until(expires, now) {
+  if (expires == null) return null;
+  const s = (expires - now) / 1000;
+  if (s <= 0) return "unloading";
+  if (s > 365 * 86400) return "stays loaded";
+  if (s < 60) return "unloads in <1 min";
+  const min = Math.round(s / 60);
+  if (min < 60) return `unloads in ${min} min`;
+  const h = Math.round(s / 3600);
+  if (h < 48) return `unloads in ${h} h`;
+  return `unloads in ${Math.round(s / 86400)} days`;
+}
+
+const containerLine = (c, indent) => [c.name, c.image, c.status, c.ports.join(" ")].filter(Boolean).map((x, i) => (i ? x : `${indent}${x}`)).join(" · ");
+
+function dockerItem(d) {
+  const ctx = d.context ? ` (${d.context})` : "";
+  if (!d.up) return { id: "docker", icon: "docker", text: NONE, level: "none", tip: `Docker — engine not reachable${ctx}` };
+  const run = d.running;
+  const troubled = run.some((c) => c.state === "restarting" || c.health === "unhealthy");
+  const tip = [`Docker${ctx} — ${run.length} running, ${d.stopped} stopped`];
+  const groups = new Map();
+  for (const c of [...run].sort((a, b) => a.name.localeCompare(b.name))) {
+    const k = c.project ?? "";
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k).push(c);
+  }
+  const named = [...groups.keys()].filter(Boolean).sort((a, b) => a.localeCompare(b));
+  const loose = groups.get("") ?? [];
+  const lines = [];
+  for (const p of named) {
+    lines.push(p);
+    for (const c of groups.get(p)) lines.push(containerLine(c, "  "));
+  }
+  if (loose.length) {
+    if (named.length) lines.push("(no compose project)");
+    for (const c of loose) lines.push(containerLine(c, named.length ? "  " : ""));
+  }
+  // Cut by container lines, keeping their project headers.
+  let shown = 0, cut = lines.length;
+  for (let i = 0; i < lines.length; i++) {
+    if (!lines[i].includes(" · ")) continue;
+    if (++shown > MAX_LINES) {
+      cut = i;
+      break;
+    }
+  }
+  tip.push(...lines.slice(0, cut));
+  if (shown > MAX_LINES) tip.push(`… and ${run.length - MAX_LINES} more`);
+  return { id: "docker", icon: "docker", text: String(run.length), level: troubled ? "warn" : "ok", tip: tip.join("\n") };
+}
+
+function ollamaItem(o, now) {
+  if (!o.up) return { id: "ollama", icon: "ollama", text: NONE, level: "none", tip: "Ollama — not running" };
+  const n = o.models.length;
+  const tip = [n ? `Ollama — ${plural(n, "model")} loaded` : "Ollama — no models loaded"];
+  for (const m of o.models) {
+    tip.push([m.name, m.size != null ? gb(m.size) : null, processor(m.size, m.vram), m.ctx ? `ctx ${m.ctx}` : null, until(m.expires, now)]
+      .filter(Boolean).join(" · "));
+  }
+  return { id: "ollama", icon: "ollama", text: String(n), level: "ok", tip: tip.join("\n") };
+}
+
+// parse()'s result -> what the strip shows: { items: [{ id, icon, text, level, tip }] }
+// (level: ok, warn, or none for unreachable), or null when there is nothing to show.
+// `now` (ms) is for Ollama's unload times.
+export function view(r, now = Date.now()) {
+  if (!r) return null;
+  const items = [];
+  if (r.docker) items.push(dockerItem(r.docker));
+  if (r.ollama) items.push(ollamaItem(r.ollama, now));
+  return items.length ? { items } : null;
+}
