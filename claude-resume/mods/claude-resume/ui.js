@@ -50,7 +50,7 @@ export function statusText(c, t) {
   return { text: "no sessions", color: t.dim, pulse: false, tip };
 }
 
-// The status item. As a 28 px strip right-aligned like workspace-status (left-aligned
+// The status item. As a 32 px strip right-aligned like workspace-status (left-aligned
 // with { left: true }, for the left end of a status bar), or with
 // { sidebar: true } as a sidebar row in sheet-side's footer style (left-aligned, a
 // hairline above; on the folded rail, { narrow: true }, only the icon, centred, no hairline).
