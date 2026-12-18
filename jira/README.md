@@ -107,9 +107,12 @@ the field.
       history.
 
    Requests use `Authorization: Basic base64(email:token)`. If Jira answers
-   401 (or 403 on a list), the panel says "Jira rejected the token for
-   <email>", names where the token came from, and shows a Retry button
-   (or press `r`). Retry looks the token up again.
+   401 (or 403 on a list or on looking up your account), the panel says
+   "Jira rejected the token for <email>", names where the token came from,
+   and shows a Retry button (or press `r`). Retry looks the token up again:
+   a token Jira refused is tried after the other places, so a new token in
+   your shell wins over an old one still in Herdr's environment, and the
+   same token is tried again when it's the only one.
 
 ## Install
 
@@ -174,6 +177,9 @@ In `my-main.json`, remove the `jira` child from `panel-body` and set the
 If a Herdr update changes `sheet-tabs`, clone it again
 (`herdr-app do mod.clone '{"name":"sheet-tabs","as":"sheet-tabs-jira-new"}'`)
 and re-apply the lines marked `jira` in `main.js`.
+
+`sheet-tabs-jira` keeps its own saved state, so the panel each space had
+open (Files or Changes) is forgotten once when you switch the layout to it.
 
 ## License
 

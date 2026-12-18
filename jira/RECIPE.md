@@ -78,7 +78,7 @@ Jira.
   `+ - & | ! ( ) { } [ ] ^ ~ :`. `*` and `?` stay as wildcards.
 - Lists come from `POST /rest/api/3/search/jql` with
   `{ jql, fields: [summary, issuetype, status, priority, assignee, updated], maxResults: 100 }`,
-  following `nextPageToken` (until `isLast`) up to 300 tickets: a team's sprint can pass 70 and
+  following `nextPageToken` (until `isLast`, an empty page, or 4 pages) up to 300 tickets: a team's sprint can pass 70 and
   a watch list can pass 200, and one page sorted by status would hide In Progress.
   Each tab's results are cached in `localStorage` (key `list:<tab>:<site>|<email>|<project>`)
   and shown at once. The tab on screen refreshes when its data is older than
@@ -102,7 +102,10 @@ Jira.
   marked stale.
 - Auth: a 401 (or a 403 on lists and `/myself`) puts the whole panel in the
   "rejected" state, with no toast, until Retry or `r`. Those look the token
-  up again.
+  up again; a value that got a 401 is tried after every other source (a stale
+  `printenv` value can't hide a newer login-shell one) and is still the
+  fallback when it's the only one. A 401 that comes back for a token already
+  replaced changes nothing.
 
 **Built from:**
 
@@ -167,6 +170,8 @@ Jira.
 - `fetch` has no timeout of its own. Race it, and ignore the late answer.
 - A mod copy's timers run while hidden. The tick checks `window()?.visible`
   and the panel's state before doing anything.
+- `sheet-tabs-jira` keeps its own `localStorage`, so the panel each space
+  had open under `sheet-tabs` is forgotten once when switching to it.
 - `sheet-tabs-jira` is a fork. When Herdr changes `sheet-tabs`, re-clone it
   and re-apply the `jira` lines.
 - Limits: 300 tickets per list and 50 comments (the comment count shows "+"

@@ -112,7 +112,7 @@ function setup(vm, t) {
       .child(div().text_color(t.muted).child(`Add a "jira" object to ${s.path} with your Jira site, Atlassian email and project:`))
       .child(code(['"jira": {', `  "site": "https://example.atlassian.net",`, `  "email": "you@example.com",`, `  "project": "ABC",`, `  "tokenEnv": "${s.defaults.tokenEnv}",`, `  "refreshSeconds": ${s.defaults.refreshSeconds}`, "}"], t, vm.mono))
       .child(div().text_color(t.muted).child(`The API token is read from $${s.defaults.tokenEnv} (your login shell's environment), else from the Keychain item "herdr-jira" for that email.`))
-      .when(s.problems.length > 0, (el) => el.child(v_flex().gap(2).children(s.problems.map((p) => div().text_size(12).text_color(t.ansi1 ?? t.blocked).child(REQUIRED.includes(p) ? `${p}: missing${p === "project" ? "" : " or not valid"}` : p))))));
+      .when(s.problems.length > 0, (el) => el.child(v_flex().gap(2).children(s.problems.map((p) => div().text_size(12).text_color(t.ansi1 ?? t.blocked).child(REQUIRED.includes(p) ? `${p}: missing${p === "email" ? " or not an address" : ""}` : p))))));
 }
 
 function authBox(vm, t, on) {

@@ -154,6 +154,7 @@ export const LIST_FIELDS = ["summary", "issuetype", "status", "priority", "assig
 export const DETAIL_FIELDS = ["summary", "issuetype", "status", "priority", "reporter", "assignee", "description", "watches"];
 export const MAX_RESULTS = 100; // per page
 export const MAX_ITEMS = 300; // per list, over pages: a sprint or a watch list can pass 100
+export const MAX_PAGES = Math.ceil(MAX_ITEMS / MAX_RESULTS) + 1; // a guard against a token that never ends
 
 // A JQL string literal's inside: backslash and double quote escaped, control characters gone.
 export function jqlString(s) {
@@ -326,7 +327,8 @@ export function cleanHtml(html, site) {
     const src = attr(tag, "src"), label = `[${escapeHtml(attr(tag, "alt") || "image")}]`;
     return src && /^(https?:)?\/[^\s"]*$/i.test(src) ? `<a href="${escapeHtml(abs(src))}">${label}</a>` : label;
   });
-  s = s.replace(/(\s(?:href|src)\s*=\s*")(\/[^"/][^"]*|\/)"/gi, (_m, pre, path) => `${pre}${site}${path}"`);
+  s = s.replace(/(\s(?:href|src)\s*=\s*)(?:"(\/(?!\/)[^"]*)"|'(\/(?!\/)[^']*)'|(\/(?!\/)[^\s"'>]*))/gi,
+    (_m, pre, dq, sq, bare) => `${pre}"${site}${dq ?? (sq ?? bare).replace(/"/g, "&quot;")}"`); // values are HTML already
   s = s.trim();
   const text = s.replace(/<[^>]*>/g, "").replace(/&nbsp;|&#160;/g, " ").trim();
   return text || /<a\s/i.test(s) ? s : null;

@@ -86,7 +86,7 @@ export default class Jira extends View {
     this.sig = "";
     this.token = null; // { value, source }, in memory only
     this.tokenTask = null;
-    this.rejected = new Set(); // token values Jira refused: skipped, so a stale one can't mask a newer source
+    this.rejected = new Set(); // token values Jira refused: tried last, so a stale one can't mask a newer source
     this.auth = null; // { email, source, detail } | { missing: true, email, tokenEnv }
     this.lists = Object.fromEntries(TABS.map((t) => [t.id, this.emptyList()]));
     this.tab = TABS.some((t) => t.id === store.get("tab")) ? store.get("tab") : "sprint";
@@ -182,7 +182,6 @@ export default class Jira extends View {
     }
     const sig = this.sig;
     const found = await this.tokenTask;
-    if (!found && this.rejected.size) throw new JiraError("auth", "Jira rejected every token found", 401);
     if (!found) throw new JiraError("missing-token", "No Jira API token");
     if (sig === this.sig) this.token = found; // not if the settings changed meanwhile
     return found;
@@ -192,6 +191,15 @@ export default class Jira extends View {
   // then a login + interactive one (for exports in .zshrc), then the Keychain.
   async findToken(config) {
     const name = config.tokenEnv;
+    // A value Jira refused before is kept as a fallback: a newer source wins, but a single
+    // token that got a passing 401 is still tried again on Retry.
+    let fallback = null;
+    const pick = (value, source) => {
+      if (!value) return null;
+      if (!this.rejected.has(value)) return { value, source };
+      fallback ??= { value, source };
+      return null;
+    };
     if (core.validEnvName(name)) {
       const tries = [
         ["printenv", [name], false, `$${name}`],
@@ -202,7 +210,8 @@ export default class Jira extends View {
         try {
           const r = await exec(cmd, args, { timeout: TOKEN_TIMEOUT_MS });
           const value = r.code === 0 ? core.extractValue(r.stdout, marked) : null;
-          if (value && !this.rejected.has(value)) return { value, source };
+          const got = pick(value, source);
+          if (got) return got;
         } catch {}
       }
     }
@@ -210,10 +219,11 @@ export default class Jira extends View {
       try {
         const r = await exec("security", ["find-generic-password", "-s", KEYCHAIN_SERVICE, "-a", config.email, "-w"], { timeout: TOKEN_TIMEOUT_MS });
         const value = r.code === 0 ? core.extractValue(r.stdout, false) : null;
-        if (value && !this.rejected.has(value)) return { value, source: `the Keychain item "${KEYCHAIN_SERVICE}"` };
+        const got = pick(value, `the Keychain item "${KEYCHAIN_SERVICE}"`);
+        if (got) return got;
       } catch {}
     }
-    return null;
+    return fallback;
   }
 
   // ---- requests ----
@@ -256,7 +266,9 @@ export default class Jira extends View {
       throw new JiraError("network", `Can't reach ${config.site}: ${msg(e)}`);
     }
     if (res.status === 401 || (res.status === 403 && authOn403)) {
-      throw new JiraError("auth", core.errorText(res.status, res.text), res.status);
+      const err = new JiraError("auth", core.errorText(res.status, res.text), res.status);
+      err.used = token; // which lookup Jira refused (never shown)
+      throw err;
     }
     if (!res.ok) throw new JiraError("http", core.errorText(res.status, res.text), res.status);
     if (!res.text) return null;
@@ -271,8 +283,10 @@ export default class Jira extends View {
   handleError(e) {
     const config = this.config;
     if (e?.kind === "auth") {
-      this.auth = { email: config?.email, source: this.token?.source, detail: e.status === 403 ? `HTTP 403: ${e.message}` : null };
-      if (this.token && e.status === 401) this.rejected.add(this.token.value); // Retry tries the next source
+      // A late answer for a token already replaced (Retry found another) says nothing about this one.
+      if (e.used && this.token && e.used !== this.token) return "The token changed meanwhile; try again";
+      this.auth = { email: config?.email, source: e.used?.source ?? this.token?.source, detail: e.status === 403 ? `HTTP 403: ${e.message}` : null };
+      if (e.used && e.status === 401) this.rejected.add(e.used.value); // Retry tries other sources first
       this.token = null; // look again on Retry: the shell profile may have changed
       return null;
     }
@@ -329,15 +343,17 @@ export default class Jira extends View {
     l.loading = true;
     cx.spawn(async (cx) => {
       try {
-        let items = [], page = null;
+        const started = Date.now();
+        let items = [], page = null, pages = 0;
         do {
+          pages++;
           const json = await this.api(cx, "POST", "/rest/api/3/search/jql", { body: core.searchBody(jql, page) });
           if (l !== this.lists[tab] || l.seq !== seq) return;
           const got = core.parseSearch(json);
           if (!got) throw new JiraError("bad", "Jira's answer wasn't a search result");
           items = items.concat(got);
-          page = core.nextPageToken(json);
-        } while (page && items.length < core.MAX_ITEMS);
+          page = got.length ? core.nextPageToken(json) : null; // an empty page ends it whatever the token says
+        } while (page && items.length < core.MAX_ITEMS && pages < core.MAX_PAGES);
         items = items.slice(0, core.MAX_ITEMS);
         const selKey = this.ordered(tab)[l.sel]?.key;
         l.items = items;
@@ -345,7 +361,7 @@ export default class Jira extends View {
         l.loaded = true;
         const i = this.ordered(tab).findIndex((it) => it.key === selKey);
         l.sel = i >= 0 ? i : Math.min(l.sel, Math.max(0, items.length - 1));
-        l.at = Date.now();
+        l.at = (l.dirtyAt ?? 0) > started ? 0 : Date.now(); // changed while loading (watch): due again
         this.save(tab);
       } catch (e) {
         if (l !== this.lists[tab] || l.seq !== seq) return;
@@ -520,7 +536,8 @@ export default class Jira extends View {
         const me = await this.myAccountId(cx);
         if (want) await this.api(cx, "POST", `/rest/api/3/issue/${key}/watchers`, { body: me, authOn403: false });
         else await this.api(cx, "DELETE", `/rest/api/3/issue/${key}/watchers?accountId=${encodeURIComponent(me)}`, { authOn403: false });
-        this.lists.watching.at = 0; // the Watching list is out of date
+        this.lists.watching.at = 0; // the Watching list is out of date,
+        this.lists.watching.dirtyAt = Date.now(); // and so is a load already under way
       } catch (e) {
         if (d.issue === it) {
           it.watching = !want;
@@ -537,6 +554,7 @@ export default class Jira extends View {
 
   // r, Refresh and Retry: settings read again, and after a token problem the token looked up again.
   refresh(cx) {
+    if (this.detail?.watchBusy) return; // the toggle's answer would land on a reloaded issue
     if (this.auth) {
       this.auth = null;
       this.token = null;
