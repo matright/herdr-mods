@@ -1,5 +1,6 @@
-// jira: Herdr's shipped `sheet-tabs` mod (0.1.21) plus a Jira button beside Files and Changes,
-// shown when the layout's `panel-body` stack has a child with id "jira" (the jira mod's block).
+// jira: Herdr's shipped `sheet-tabs` mod (0.1.21) plus Jira and Browser buttons beside Files and Changes,
+// each shown when the layout's `panel-body` stack has a child with that id ("jira", "browser"), and
+// toggle-<panel> commands for keys.
 // Modified from Herdr's Apache-2.0 `sheet-tabs` mod: changed lines are marked "jira".
 import { View, div, svg, image, PathBuilder, Background } from "gpui-kit";
 import { Button, h_flex, v_flex, ScrollHandle } from "gpui-base";
@@ -54,7 +55,7 @@ function savedPanels() {
 
 // jira: the Jira button's width with its label (as Files' 64 and Changes' 86).
 const JIRA_WIDTH = 60; // jira
-const BROWSER_WIDTH = 84; // jira: the Browser button's width with its label (as wide as Changes)
+const BROWSER_WIDTH = 84; // jira: the Browser button's width with its label (about Changes' 86)
 // jira: the welcome screen's panel list (shared "workspace.panels") only knows Files and
 // Changes, so the Jira and Browser panels count as enabled whenever the layout has their block.
 function withPanels(enabled, root) { // jira
@@ -92,7 +93,8 @@ export default class Tabs extends View {
   togglePanel(id, cx) { // jira
     const root = layout(), panel = findNode(root, "panel"), body = findNode(root, "panel-body"); // jira
     if (!withPanels(shared("workspace.panels") ?? ["files", "changes"], root).includes(id)) return; // jira
-    const on = shownPanel(panel, body) === id; // jira
+    // jira: a switch still on its way counts as done, so two quick presses open and then close.
+    const on = (this.pending ? this.pending.want : shownPanel(panel, body)) === id; // jira
     this.choosePanel(spaces().find(s => s.active), on ? null : id, cx); // jira
     cx.notify(); // jira
   } // jira

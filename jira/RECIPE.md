@@ -131,9 +131,11 @@ Jira.
     `mods/herdr-browser/globe.svg`) after Jira. `init` (not the hidden-tabs
     popup, not under `checking()`) loops on `nextCommand()`:
     `toggle-files`, `toggle-changes`, `toggle-jira` and `toggle-browser`
-    call `togglePanel(id)`, which does nothing for a panel without a button
-    and otherwise runs `choosePanel(activeSpace, shown === id ? null : id)`,
-    exactly as the button's click does.
+    call `togglePanel(id)`, which does nothing for a panel that isn't enabled
+    (`withPanels`) and otherwise runs
+    `choosePanel(activeSpace, shown === id ? null : id)`, exactly as the
+    button's click does. `shown` is `this.pending.want` while a switch is
+    still on its way, so two quick presses open and then close.
 - Layout (a personal clone of `main`): the child
   `{ "id": "jira", "type": "block", "content": { "mod": "jira", "props": { "bare": true } } }`
   in stack `panel-body`, and the `tabs` block's `content.mod` set to
