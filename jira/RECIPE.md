@@ -126,10 +126,25 @@ Jira.
     "mods/jira/jira.svg")` follows Changes. Clicking runs the same
     `layout.select {stack: "panel-body", child: "jira"}` +
     `layout.show {id: "panel"}`, and the choice is remembered per space.
+    `withPanels(enabled, root)` (was `withJira`) does the same for a child
+    with id `browser`: a **Browser** button (`BROWSER_WIDTH = 84`, icon
+    `mods/herdr-browser/globe.svg`) after Jira. `init` (not the hidden-tabs
+    popup, not under `checking()`) loops on `nextCommand()`:
+    `toggle-files`, `toggle-changes`, `toggle-jira` and `toggle-browser`
+    call `togglePanel(id)`, which does nothing for a panel that isn't enabled
+    (`withPanels`) and otherwise runs
+    `choosePanel(activeSpace, shown === id ? null : id)`, exactly as the
+    button's click does. `shown` is `this.pending.want` while a switch is
+    still on its way, so two quick presses open and then close.
 - Layout (a personal clone of `main`): the child
   `{ "id": "jira", "type": "block", "content": { "mod": "jira", "props": { "bare": true } } }`
   in stack `panel-body`, and the `tabs` block's `content.mod` set to
-  `sheet-tabs-jira`.
+  `sheet-tabs-jira`. Optionally a fourth child,
+  `{ "id": "browser", "type": "block", "content": { "mod": "herdr-browser", "props": { "url": "about:blank", "key": "panel" } } }`,
+  for the third-party herdr-browser mod (installed with its own installer).
+- Keys (`keys.json`, `global`): `cmd-shift-f` / `cmd-shift-c` / `cmd-shift-j`
+  run `sheet-tabs-jira.toggle-files` / `toggle-changes` / `toggle-jira`, and
+  with the Browser panel `cmd-shift-b` runs `toggle-browser`.
 - Config: `settings.json` `"jira": { site, email, project, tokenEnv, refreshSeconds }`,
   read with `readTextFile(appHome() + "/settings.json")` (it accepts comments
   and trailing commas). `site`, `email` and `project` are required (the
@@ -177,6 +192,14 @@ Jira.
 - Limits: 300 tickets per list and 50 comments (the comment count shows "+"
   when there are more). No editing, no transitions and no commenting.
 - `sheet-tabs-jira` uses `mods/jira/jira.svg`, so it needs the jira mod.
+  The Browser button uses `mods/herdr-browser/globe.svg`; it only shows when
+  the layout has the `browser` block, which needs that mod anyway.
+- `<mod>.<command>` reaches only shown copies. The tab row always shows, so
+  the toggle commands live there rather than in the panel mods, which don't
+  run until their panel first shows.
+- herdr-browser splits a new pane for an agent only when its browser has no
+  page. With the Browser panel, agents drive the panel's tab, even hidden.
+  Its screencast keeps running while hidden (frames come on repaint).
 
 **Done when:**
 
@@ -184,6 +207,11 @@ Jira.
   `herdr-app status` shows no errors.
 - With the layout changed, the tab bar shows Files, Changes and Jira. Jira
   opens the panel on the Jira block, and clicking it again closes it.
+- Cmd-Shift-F, Cmd-Shift-C and Cmd-Shift-J open Files, Changes and Jira
+  (switching between them while the panel is open), and the same key closes
+  its panel; switching space and back restores the choice as a click does.
+  With the `browser` block, a Browser button shows after Jira and
+  Cmd-Shift-B opens and closes it; the browser shows a page you type in.
 - Without `jira.email`, the panel shows the setup steps. With a wrong token,
   it shows "Jira rejected the token for <email>", and Retry tries again.
 - Sprint lists the project's open-sprint tickets grouped by status. Mine and

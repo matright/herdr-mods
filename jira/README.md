@@ -164,12 +164,68 @@ otherwise.
 - The Sprint field's id comes from `GET /rest/api/3/field` (the field whose
   `schema.custom` is `com.pyxis.greenhopper.jira:gh-sprint`) and is cached.
 
+## Panel shortcuts
+
+`sheet-tabs-jira` takes commands that do what clicking a panel button does:
+open that panel, or close it when it's the one shown. The choice is
+remembered per space, as a click is. `keys.json` in this folder binds them:
+
+| Key | Command |
+|---|---|
+| Cmd-Shift-F | `sheet-tabs-jira.toggle-files` |
+| Cmd-Shift-C | `sheet-tabs-jira.toggle-changes` |
+| Cmd-Shift-J | `sheet-tabs-jira.toggle-jira` |
+| Cmd-Shift-B | `sheet-tabs-jira.toggle-browser` (with the Browser panel below) |
+
+Merge its `"global"` keys into `<herdr home>/keys.json`, after checking that
+you don't already use one of them. Editing `keys.json` makes the whole file
+yours, so Herdr stops adding new default keys to it.
+
+- A command for a panel that isn't enabled does nothing: one turned off on
+  the welcome screen, or one whose block isn't in the layout. In a narrow
+  window the buttons hide, but the keys still work.
+- The keys are in `global`, so they also take those combinations in layouts
+  without `sheet-tabs-jira` (`main`, `terminals`), where they do nothing.
+  Put them in a `"layout:<your layout>"` section instead to limit them to
+  yours.
+- On Linux and Windows, don't just swap cmd for ctrl: Ctrl-Shift-C is
+  terminal copy and Ctrl-Shift-F the terminal's find bar (the `terminal`
+  section wins over `global` while a terminal has focus), and Ctrl-Shift-B
+  toggles the sidebar. Pick free keys, such as alt-shift ones.
+
+## Browser panel (optional)
+
+With [herdr-browser](https://github.com/noxire-dev/herdr-browser) installed
+(its installer, not a copy: the mod needs its `browser.mjs`), the side panel
+can hold a browser too. Add a fourth child to `panel-body`:
+
+```json
+{ "id": "browser", "type": "block", "content": { "mod": "herdr-browser", "props": { "url": "about:blank", "key": "panel" } } }
+```
+
+`sheet-tabs-jira` then shows a **Browser** button (a globe, the
+herdr-browser mod's `globe.svg`) after Jira, and `toggle-browser` opens and
+closes it. Bind it with `"cmd-shift-b": "sheet-tabs-jira.toggle-browser"`.
+
+- It is one browser for every space and tab. It starts the first time the
+  panel shows and keeps its tabs while hidden; the `key` prop lets it find
+  its tab again after a reload.
+- herdr-browser's MCP server opens a new pane only when the browser has no
+  page open. Once the panel's browser has run, agents drive its tab, even
+  while the panel is hidden: open the panel to watch them.
+- While hidden it still receives frames when the page repaints, so leave a
+  busy page (video, animation) in it and it keeps working in the background.
+- The `panel` column is capped by its `max` (900 px in the shipped `main`).
+  For a wider browser, raise it in your layout (`"max": 2400`) and drag the
+  panel's edge. The four panels share that one width.
+
 ## Revert
 
-In `my-main.json`, remove the `jira` child from `panel-body` and set the
-`tabs` block back to `"mod": "sheet-tabs"`. Then delete `mods/jira/` and
-`mods/sheet-tabs-jira/`. You can also remove the `jira` object from
-`settings.json` and the `herdr-jira` Keychain item.
+In `my-main.json`, remove the `jira` child (and the `browser` child, if you
+added it) from `panel-body` and set the `tabs` block back to
+`"mod": "sheet-tabs"`. Then delete `mods/jira/` and `mods/sheet-tabs-jira/`,
+and the `sheet-tabs-jira.*` keys from `keys.json`. You can also remove the
+`jira` object from `settings.json` and the `herdr-jira` Keychain item.
 
 ## Updating Herdr
 
