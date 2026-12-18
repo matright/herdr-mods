@@ -1,0 +1,7 @@
+{
+  "global": {
+    "cmd-shift-f": "sheet-tabs-jira.toggle-files",
+    "cmd-shift-c": "sheet-tabs-jira.toggle-changes",
+    "cmd-shift-j": "sheet-tabs-jira.toggle-jira"
+  }
+}

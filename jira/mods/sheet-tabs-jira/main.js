@@ -3,7 +3,7 @@
 // Modified from Herdr's Apache-2.0 `sheet-tabs` mod: changed lines are marked "jira".
 import { View, div, svg, image, PathBuilder, Background } from "gpui-kit";
 import { Button, h_flex, v_flex, ScrollHandle } from "gpui-base";
-import { spaces, panes, checking, run, openOverlay, closeOverlay, props, theme, window, shared, setShared, layout, settings } from "herdr";
+import { spaces, panes, checking, run, openOverlay, closeOverlay, props, theme, window, shared, setShared, layout, settings, nextCommand } from "herdr"; // jira: nextCommand
 import { SIDEBAR, DEFAULT_SIDEBAR_WIDTH, expanded, findNode, railWidth, sidebarMode, sidebarWidthKey, resizeSidebar, rememberWidth, toggleSidebar, hideSidebar, showSidebar } from "./sidebar.js";
 
 
@@ -54,12 +54,13 @@ function savedPanels() {
 
 // jira: the Jira button's width with its label (as Files' 64 and Changes' 86).
 const JIRA_WIDTH = 60; // jira
+const BROWSER_WIDTH = 84; // jira: the Browser button's width with its label (as wide as Changes)
 // jira: the welcome screen's panel list (shared "workspace.panels") only knows Files and
-// Changes, so the Jira panel counts as enabled whenever the layout has the block.
-function withJira(enabled, root) { // jira
+// Changes, so the Jira and Browser panels count as enabled whenever the layout has their block.
+function withPanels(enabled, root) { // jira
   const body = findNode(root, "panel-body"); // jira
-  const has = Array.isArray(body?.children) && body.children.some(child => child?.id === "jira"); // jira
-  return has && !enabled.includes("jira") ? [...enabled, "jira"] : enabled; // jira
+  const has = id => Array.isArray(body?.children) && body.children.some(child => child?.id === id); // jira
+  return [...enabled, ...["jira", "browser"].filter(id => has(id) && !enabled.includes(id))]; // jira
 } // jira
 
 export default class Tabs extends View {
@@ -76,7 +77,25 @@ export default class Tabs extends View {
     this.shown = [];
     this.widths = new Map();
     this.edges = { left: [], right: [] };
+    // jira: `sheet-tabs-jira.toggle-files`, `.toggle-changes`, `.toggle-jira` and `.toggle-browser` (keys in keys.json) do what
+    // clicking that panel's button does.
+    if (!checking()) cx.spawn(async cx => { // jira
+      for (;;) { // jira
+        const m = /^toggle-(files|changes|jira|browser)$/.exec(await nextCommand()); // jira
+        if (m) this.togglePanel(m[1], cx); // jira
+      } // jira
+    }); // jira
   }
+
+  // jira: opens a panel, or closes it when it is the one shown; remembered per space like a click. A panel
+  // the tab row has no button for (turned off on the welcome screen, or not in the layout) is left alone.
+  togglePanel(id, cx) { // jira
+    const root = layout(), panel = findNode(root, "panel"), body = findNode(root, "panel-body"); // jira
+    if (!withPanels(shared("workspace.panels") ?? ["files", "changes"], root).includes(id)) return; // jira
+    const on = shownPanel(panel, body) === id; // jira
+    this.choosePanel(spaces().find(s => s.active), on ? null : id, cx); // jira
+    cx.notify(); // jira
+  } // jira
 
   // The scroll position only settles after layout: look once things have moved.
   measure(cx) {
@@ -253,7 +272,7 @@ export default class Tabs extends View {
       this.selectedIndex = active;
       if (active >= 0) this.scroll.scroll_to_item(active);
     }
-    const enabled = withJira(shared("workspace.panels") ?? ["files", "changes"], root); // jira
+    const enabled = withPanels(shared("workspace.panels") ?? ["files", "changes"], root); // jira
     const windows = w?.platform === "windows";
     const rowWidth = (this.rowWidth ?? Infinity) / settings().zoom;
     const captions = w?.buttons ? 3 * (windows ? 28 : 22) + 2 * 8 + 16 : 0;
@@ -264,8 +283,8 @@ export default class Tabs extends View {
     const captionWidth = w?.buttons && compact ? 3 * 20 + 2 * 4 : captions;
     const tabRoom = rowWidth - left - right - restore - captionWidth - 28;
     // Keep room for the active tab before giving any of it to the panels.
-    const panelWidths = (enabled.includes("files") ? 64 : 0) + (enabled.includes("changes") ? 86 : 0) + (enabled.includes("jira") ? JIRA_WIDTH : 0); // jira
-    const iconWidths = enabled.filter(panel => panel === "files" || panel === "changes" || panel === "jira").length * 32; // jira
+    const panelWidths = (enabled.includes("files") ? 64 : 0) + (enabled.includes("changes") ? 86 : 0) + (enabled.includes("jira") ? JIRA_WIDTH : 0) + (enabled.includes("browser") ? BROWSER_WIDTH : 0); // jira
+    const iconWidths = enabled.filter(panel => panel === "files" || panel === "changes" || panel === "jira" || panel === "browser").length * 32; // jira
     const panelLabels = tabRoom >= 110 + panelWidths;
     const panelIcons = panelLabels || tabRoom >= 110 + iconWidths;
     const tabWidth = tabRoom - (panelLabels ? panelWidths : panelIcons ? iconWidths : 0);
@@ -385,6 +404,7 @@ export default class Tabs extends View {
         .when(panelIcons && enabled.includes("files"), el => el.child(panelButton("files", "Files", "mods/files/file.svg")))
         .when(panelIcons && enabled.includes("changes"), el => el.child(panelButton("changes", "Changes", "mods/changes/changes.svg")))
         .when(panelIcons && enabled.includes("jira"), el => el.child(panelButton("jira", "Jira", "mods/jira/jira.svg"))) // jira
+        .when(panelIcons && enabled.includes("browser"), el => el.child(panelButton("browser", "Browser", "mods/herdr-browser/globe.svg"))) // jira
         .when(w?.buttons, el => el.child(h_flex().ml(compact ? 0 : 16).gap(compact ? 4 : 8).flex_none()
           .child(button("minimize", windowIcon("min"), "Minimize", () => run("window.minimize"), !windows, captionSize))
           .child(button("maximize", windowIcon(w.maximized ? "restore" : "max"), w.maximized ? "Restore" : "Maximize", () => run("window.maximize"), !windows, captionSize))
