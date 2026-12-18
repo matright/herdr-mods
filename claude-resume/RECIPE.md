@@ -157,11 +157,11 @@ recovered shell, with a status item (status bar or sidebar) and a popup.
 **What you see (status item):**
 
 - `mod.json`: `{"place": "none", "title": "Claude sessions", "palette": [...]}`.
-  A 130 px block beside `workspace-status` in a 28 px row
+  A 150 px block beside `workspace-status` in a 32 px row
   (`"resizable": false`), keeping `workspace-status`'s block id `status`.
-- Same look as `workspace-status`: `bg(t.chrome)`, `border_t(1)`,
-  `border_color(t.border)`, `text_size(11.8)`, right-aligned; an inner 20 px
-  `h_flex` with 8 px padding, 5 px rounded, `hover` `bg(t.hover)`, a 13 px
+- `workspace-status`'s look, about 15% larger: `bg(t.chrome)`, `border_t(1)`,
+  `border_color(t.border)`, `text_size(13.5)`, right-aligned; an inner 23 px
+  `h_flex` with 8 px padding, 5 px rounded, `hover` `bg(t.hover)`, a 15 px
   `svg("icons/claude.svg")` (Herdr's glyph; `svg()` tints it with the text
   color) and the text: "N to resume" (`blocked`; counts "to resume" and
   "not running"; if a resume is also under way the icon turns `working` and

@@ -58,12 +58,12 @@ export function statusText(c, t) {
 export function statusItem(c, t, on = {}, place = {}) {
   const s = statusText(c, t);
   const side = Boolean(place.sidebar), narrow = side && Boolean(place.narrow);
-  const icon = svg(ICON).size(side ? 15 : 13).text_color(s.pulse ? t.working : s.color);
+  const icon = svg(ICON).size(15).text_color(s.pulse ? t.working : s.color);
   const item = h_flex().id("claude-resume").items_center().text_color(s.color).cursor_pointer()
     .when(side, (el) => el.h(28).min_w(0).rounded(7).text_size(12.5).hover((st) => st.bg(t.hover)))
     .when(side && !narrow, (el) => el.px(8).gap(9))
     .when(narrow, (el) => el.w(26).justify_center())
-    .when(!side, (el) => el.h(20).px(8).gap(6).rounded(5).hover((st) => st.bg(t.hover)))
+    .when(!side, (el) => el.h(23).px(8).gap(6).rounded(5).hover((st) => st.bg(t.hover)))
     .tooltip(s.tip)
     .on_mouse_down("left", (e) => on.mouseDown?.(e))
     .on_click(() => on.click?.())
@@ -76,7 +76,7 @@ export function statusItem(c, t, on = {}, place = {}) {
       .child(item);
   }
   return h_flex().id("root").size_full().px(6).items_center()
-    .when(place.left, (el) => el.justify_start()).when(!place.left, (el) => el.justify_end()).bg(t.chrome).border_t(1).border_color(t.border).text_size(11.8)
+    .when(place.left, (el) => el.justify_start()).when(!place.left, (el) => el.justify_end()).bg(t.chrome).border_t(1).border_color(t.border).text_size(13.5)
     .child(item);
 }
 

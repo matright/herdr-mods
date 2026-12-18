@@ -78,19 +78,19 @@ otherwise (`herdr-app --help` shows it).
    ```
 
 3. Add a block to a status row of your own layout (a `layout.clone`, never
-   a shipped one). It is left-aligned and about 110 px wide at Herdr's
+   a shipped one). It is left-aligned and about 126 px wide at Herdr's
    default zoom (room for two-digit counts):
 
    ```json
    {
      "id": "local-runtimes",
      "type": "block",
-     "size": { "px": 110 },
+     "size": { "px": 126 },
      "content": { "mod": "local-runtimes", "props": { "border": false } }
    }
    ```
 
-   In a 28 px row (`"resizable": false`), for example after machine-stats'
+   In a 32 px row (`"resizable": false`), for example after machine-stats'
    block and before usage-limits. Leave `"border": false` out for a hairline
    along the top, as Herdr's own status bar has.
 

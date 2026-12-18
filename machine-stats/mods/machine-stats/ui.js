@@ -4,7 +4,7 @@
 import { div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
 
-const BAR_W = 30;
+const BAR_W = 34;
 const ICON = "mods/machine-stats/cpu.svg"; // a chip, tinted by svg() with the text color
 const RANK = { high: 2, warn: 1 };
 
@@ -29,7 +29,7 @@ function usageBar(width, fill, color, t) {
 function metric(m, t) {
   const color = levelColor(m.level, t);
   return h_flex().gap(5).items_center().flex_none()
-    .child(div().text_size(10.5).text_color(t.dim).child(m.label))
+    .child(div().text_size(12).text_color(t.dim).child(m.label))
     .child(usageBar(BAR_W, m.fill, color, t))
     .child(div().whitespace_nowrap().text_color(color).child(m.text));
 }
@@ -42,13 +42,13 @@ function metric(m, t) {
 export function statusItem(d, t, on = {}, place = {}) {
   const root = h_flex().id("root").size_full().px(6).items_center().justify_start().overflow_hidden()
     .bg(t.chrome).when(place.border !== false, (el) => el.border_t(1).border_color(t.border))
-    .text_size(11.8).text_color(t.muted);
+    .text_size(13.5).text_color(t.muted);
   if (!d) return root;
-  // claude-resume's status item: a 13 px glyph 6 px before the text.
-  const item = h_flex().id("machine-stats").h(20).px(8).gap(6).items_center().flex_none().rounded(5)
+  // claude-resume's status item: a 15 px glyph 6 px before the text.
+  const item = h_flex().id("machine-stats").h(23).px(8).gap(6).items_center().flex_none().rounded(5)
     .tooltip(on.click ? `${d.tip}\nClick for Activity Monitor` : d.tip)
     .when(Boolean(on.click), (el) => el.cursor_pointer().hover((s) => s.bg(t.hover)).on_click((_e, cx) => on.click(cx)))
-    .child(svg(ICON).size(13).flex_none().text_color(levelColor(worst(d.metrics), t)))
+    .child(svg(ICON).size(15).flex_none().text_color(levelColor(worst(d.metrics), t)))
     .child(h_flex().gap(10).items_center().flex_none().children(d.metrics.map((m) => metric(m, t))));
   return root.child(item);
 }

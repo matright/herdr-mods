@@ -5,7 +5,7 @@
 import { div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
 
-const ICON_SIZE = 13;
+const ICON_SIZE = 15;
 const icon = (name) => `mods/local-runtimes/icons/${name}.svg`;
 
 // ok: muted, like the rest of the bar's text; warn: yellow, as usage-limits' and
@@ -18,7 +18,7 @@ export function levelColor(level, t) {
 
 function item(it, t) {
   const color = levelColor(it.level, t);
-  return h_flex().id(`lr-${it.id}`).h(20).px(8).gap(5).items_center().flex_none().rounded(5)
+  return h_flex().id(`lr-${it.id}`).h(23).px(8).gap(5).items_center().flex_none().rounded(5)
     .tooltip(it.tip)
     .child(svg(icon(it.icon)).size(ICON_SIZE).flex_none().text_color(color))
     .child(div().whitespace_nowrap().text_color(color).child(it.text));
@@ -30,7 +30,7 @@ function item(it, t) {
 export function statusItem(d, t, place = {}) {
   const root = h_flex().id("root").size_full().px(6).items_center().justify_start().overflow_hidden()
     .bg(t.chrome).when(place.border !== false, (el) => el.border_t(1).border_color(t.border))
-    .text_size(11.8).text_color(t.muted);
+    .text_size(13.5).text_color(t.muted);
   if (!d) return root;
   return root.children(d.items.map((it) => item(it, t)));
 }

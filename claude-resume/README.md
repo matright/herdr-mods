@@ -177,11 +177,11 @@ otherwise (`herdr-app --help` shows it).
    {
      "id": "status-bar",
      "type": "row",
-     "size": { "px": 28 },
+     "size": { "px": 32 },
      "resizable": false,
      "children": [
        { "id": "status", "type": "block", "size": { "weight": 1 }, "content": { "mod": "workspace-status" } },
-       { "id": "claude-resume", "type": "block", "size": { "px": 130 }, "content": { "mod": "claude-resume" } }
+       { "id": "claude-resume", "type": "block", "size": { "px": 150 }, "content": { "mod": "claude-resume" } }
      ]
    }
    ```
