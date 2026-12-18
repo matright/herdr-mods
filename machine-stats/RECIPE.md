@@ -65,15 +65,15 @@ the detail in a tooltip and Activity Monitor on click.
 **What you see:**
 
 - `mod.json`: `{"place": "none", "title": "Machine stats"}`. A block of
-  px 336 in the 28 px `status-row` (`"resizable": false`), after
+  px 386 in the 32 px `status-row` (`"resizable": false`), after
   claude-resume (`{ "align": "left" }`) and before usage-limits (weight 1,
-  min 130), props `{ "border": false }` like usage-limits'.
+  min 150), props `{ "border": false }` like usage-limits'.
 - Strip: `h_flex` `size_full().px(6)`, left-aligned, `bg(t.chrome)`,
-  `text_size(11.8)`, `text_color(t.muted)`, `overflow_hidden`;
+  `text_size(13.5)`, `text_color(t.muted)`, `overflow_hidden`;
   `border_t(1)` `border_color(t.border)` unless props `border` is false.
-- Item: 20 px tall, 8 px padding, 5 px rounded, the tooltip; on macOS also
+- Item: 23 px tall, 8 px padding, 5 px rounded, the tooltip; on macOS also
   `cursor_pointer`, `hover` `bg(t.hover)` and the click. Inside, as
-  claude-resume's status item: a 13 px glyph, 6 px gap, then the metrics
+  claude-resume's status item: a 15 px glyph, 6 px gap, then the metrics
   10 px apart.
 - Glyph: `svg("mods/machine-stats/cpu.svg")`, an original chip (16×16
   viewBox, `stroke="currentColor"`, 1.3 stroke, round caps: a 9 px body with
@@ -81,17 +81,17 @@ the detail in a tooltip and Activity Monitor on click.
   `text_color`. Its color is the worst metric level's (high > warn > ok;
   unreadable counts as ok): muted, yellow or red.
 - Each metric as usage-limits' bar.js segment: `h_flex().gap(5)`: the label
-  (`load`, `mem`, `disk`; 10.5 px, `dim`), the bar, the number (no wrap).
+  (`load`, `mem`, `disk`; 12 px, `dim`), the bar, the number (no wrap).
 - Bar: usage-limits' `usageBar` without the tick, copied (a mod can't
-  import another's files): `div().relative().w(30).h(4).rounded(2)
-  .bg(t.border)` with an absolute fill `w(round(30 × fill))` in the level
+  import another's files): `div().relative().w(34).h(4).rounded(2)
+  .bg(t.border)` with an absolute fill `w(round(34 × fill))` in the level
   color.
 - Level colors (number and fill): ok `muted`; warn `ansi3`; high `ansi1`
   (usage-limits' warn and hot colors; `blocked` if missing); unreadable
   `dim`.
 - Click (macOS): `exec("open", ["-a", "Activity Monitor"])`.
-- Width: at 100% zoom the item ends about 321 px into the block with
-  two-digit percentages; 336 leaves room for `100%`. The numbers change
+- Width: at 100% zoom the item ends about 370 px into the block with
+  two-digit percentages; 386 leaves room for `100%`. The numbers change
   width as they change; nothing is padded to a fixed width.
 
 **Watch out:**

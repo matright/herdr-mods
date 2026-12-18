@@ -88,24 +88,24 @@ row, with the detail in a tooltip per runtime.
 **What you see:**
 
 - `mod.json`: `{"place": "none", "title": "Local runtimes"}`. A block of px
-  110 in the 28 px `status-row` (`"resizable": false`), after machine-stats
+  126 in the 32 px `status-row` (`"resizable": false`), after machine-stats
   and before usage-limits, props `{ "border": false }` like usage-limits'.
 - Strip: `h_flex` `size_full().px(6)`, left-aligned, `bg(t.chrome)`,
-  `text_size(11.8)`, `text_color(t.muted)`, `overflow_hidden`;
+  `text_size(13.5)`, `text_color(t.muted)`, `overflow_hidden`;
   `border_t(1)` `border_color(t.border)` unless props `border` is false.
   No gap between items: their own padding spaces them (16 px from one count
   to the next logo).
 - Item, one per runtime, each its own hover target with its own id and
-  tooltip: `h_flex().h(20).px(8).gap(5).rounded(5)`, the logo then the
+  tooltip: `h_flex().h(23).px(8).gap(5).rounded(5)`, the logo then the
   count (no wrap). No click, no pointer cursor, no hover background.
-- Logo: `svg("mods/local-runtimes/icons/<docker|ollama>.svg").size(13)`
+- Logo: `svg("mods/local-runtimes/icons/<docker|ollama>.svg").size(15)`
   tinted with `text_color` in the level color, as usage-limits draws its
   one-color provider glyphs. The two SVGs are copied from Herdr's own
   `icons/` (Simple Icons, CC0), one path each, so they take the tint.
 - Level colors (logo and number): ok `muted`; warn `ansi3` (`blocked` if
   missing); none `dim`.
-- Width: at 100% zoom the two items with one-digit counts take about 90 px;
-  110 leaves room for two-digit counts. Nothing is padded to a fixed width.
+- Width: at 100% zoom the two items with one-digit counts take about 105 px;
+  126 leaves room for two-digit counts. Nothing is padded to a fixed width.
 
 **Watch out:**
 

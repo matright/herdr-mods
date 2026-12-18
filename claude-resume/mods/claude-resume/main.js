@@ -349,7 +349,7 @@ export default class ClaudeResume extends View {
     this.sidebar = props()?.sidebar === true;
     this.left = !this.sidebar && props()?.align === "left";
     return statusItem(counts(tracked(terminals()).map(stateOf)), theme(), {
-      mouseDown: (e) => { this.anchor = e.bounds ?? { x: e.position.x - 60, y: e.position.y - 10, width: 120, height: 20 }; },
+      mouseDown: (e) => { this.anchor = e.bounds ?? { x: e.position.x - 60, y: e.position.y - 11, width: 120, height: 23 }; },
       click: () => { this.open(this.anchor); this.anchor = null; },
     }, { sidebar: this.sidebar, narrow: this.sidebar && sidebarNarrow(), left: this.left });
   }
