@@ -12,6 +12,7 @@ from scratch) and a `preview.png`.
 | [command-done](command-done/) | A Herdr toast and the "done" sound when a long shell command (zsh) finishes in a terminal you aren't looking at, as Herdr does for agents; a sidebar item and the Dock badge keep it until you look. |
 | [machine-stats](machine-stats/) | This computer's load, memory and disk use in the status bar, each with a small bar; hover for the detail, click for Activity Monitor. |
 | [local-runtimes](local-runtimes/) | Running Docker containers and loaded Ollama models in the status bar, each as its logo and a count; hover for the containers and models. |
+| [jira](jira/) | A Jira panel next to Files and Changes: the project's active sprint, your tickets, the ones you watch and a search; open one for its fields, description and comments, and watch or unwatch it. |
 
 To add one, ask the agent in Herdr to install it from this repo, or follow the
 mod's own README.
