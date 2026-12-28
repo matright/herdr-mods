@@ -14,11 +14,25 @@
 // - ollama: /api/ps; OLLAMA_HOST may be `host`, `host:port`, `:port`, a bare or bracketed
 //   IPv6 address or a URL, spaces trimmed (0.0.0.0 and [::] are bind addresses: ask
 //   127.0.0.1 and [::1]). curl skips any http_proxy / ALL_PROXY for the loopback addresses.
-// Worst case 1 + 2 s (docker) + 2 s (curl), under the 6 s exec timeout.
+// - ds4: /v1/models; DS4_HOST accepts the same host forms as OLLAMA_HOST (default port 8000).
+//   A local ds4-server process, a ds4-server CLI, or DS4_HOST makes the item visible.
+//   The ds4 request runs in the background so its 2 s timeout overlaps Docker/Ollama.
+// Worst case 1 + 2 s (docker) + 2 s (ollama), under the 6 s exec timeout; ds4 is parallel.
 const SH = [
   "export LC_ALL=C",
   'export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH:$HOME/.docker/bin:$HOME/.orbstack/bin:$HOME/.rd/bin"',
   "lim() { if command -v perl >/dev/null 2>&1; then perl -e 'my $t = shift; my $p = fork; die unless defined $p; if (!$p) { exec @ARGV; exit 127 } local $SIG{ALRM} = sub { kill \"KILL\", $p; waitpid $p, 0; exit 124 }; alarm $t; waitpid $p, 0; exit($? & 127 ? 128 + ($? & 127) : $? >> 8)' \"$@\"; else shift; \"$@\"; fi; }",
+  "echo @@ds4-cli; command -v ds4-server",
+  "echo @@ds4-process; pgrep -x ds4-server >/dev/null 2>&1; rc=$?; echo; echo \"@@ds4-process-rc $rc\"",
+  'd="$(printf %s "${DS4_HOST:-}" | tr -d " \\t\\r\\n")"; ds4_configured=0; [ -n "$d" ] && ds4_configured=1; [ -n "$d" ] || d=127.0.0.1:8000',
+  'case "$d" in *://*) ;; \\[*\\]:*) d="http://$d" ;; \\[*\\]) d="http://$d:8000" ;; *:*:*) d="http://[$d]:8000" ;; :*) d="http://127.0.0.1$d" ;; *:*) d="http://$d" ;; *) d="http://$d:8000" ;; esac',
+  'd="${d%/}"; case "$d" in *://0.0.0.0*) d="${d%%://*}://127.0.0.1${d#*://0.0.0.0}" ;; *://\\[::\\]*) d="${d%%://*}://[::1]${d#*://\\[::\\]}" ;; esac',
+  'echo @@ds4-configured $ds4_configured',
+  "ds4_dir=; ds4_pid=;",
+  'if [ "$ds4_configured" -eq 1 ] || command -v ds4-server >/dev/null 2>&1 || pgrep -x ds4-server >/dev/null 2>&1; then',
+  '  ds4_dir=$(mktemp -d "${TMPDIR:-/tmp}/local-runtimes.XXXXXX" 2>/dev/null);',
+  '  if [ -n "$ds4_dir" ]; then (curl -s --noproxy 127.0.0.1,localhost,::1 -m 2 "$d/v1/models" >"$ds4_dir/models" 2>/dev/null; echo $? >"$ds4_dir/rc") & ds4_pid=$!; fi',
+  "fi",
   "echo @@docker-cli; command -v docker",
   "if command -v docker >/dev/null 2>&1; then",
   "echo @@docker-context; lim 1 docker context show 2>/dev/null",
@@ -29,6 +43,13 @@ const SH = [
   'case "$h" in *://*) ;; \\[*\\]:*) h="http://$h" ;; \\[*\\]) h="http://$h:11434" ;; *:*:*) h="http://[$h]:11434" ;; :*) h="http://127.0.0.1$h" ;; *:*) h="http://$h" ;; *) h="http://$h:11434" ;; esac',
   'h="${h%/}"; case "$h" in *://0.0.0.0*) h="${h%%://*}://127.0.0.1${h#*://0.0.0.0}" ;; *://\\[::\\]*) h="${h%%://*}://[::1]${h#*://\\[::\\]}" ;; esac',
   'echo @@ollama-ps; curl -s --noproxy 127.0.0.1,localhost,::1 -m 2 "$h/api/ps" 2>/dev/null; rc=$?; echo; echo "@@ollama-rc $rc"',
+  'if [ -n "$ds4_pid" ]; then',
+  '  wait "$ds4_pid";',
+  '  echo @@ds4-models; cat "$ds4_dir/models"; echo; rc=$(cat "$ds4_dir/rc" 2>/dev/null); echo "@@ds4-rc $rc"',
+  'else',
+  '  echo "@@ds4-rc 127"',
+  'fi',
+  '[ -z "$ds4_dir" ] || rm -rf "$ds4_dir"',
 ].join("\n");
 
 export const SCRIPT = { macos: SH, linux: SH };
@@ -50,7 +71,9 @@ export function sections(text) {
 
 const firstLine = (lines) => (lines ?? []).map((l) => l.trim()).find(Boolean) ?? null;
 const rcOf = (lines) => {
-  const n = Number(firstLine(lines));
+  const value = firstLine(lines);
+  if (value == null) return null; // Number(null) would incorrectly look like exit 0
+  const n = Number(value);
   return Number.isInteger(n) ? n : null;
 };
 
@@ -140,14 +163,55 @@ function parseOllama(s) {
   return { up: true, models: body.models.map(parseModel).filter(Boolean) };
 }
 
+function parseDs4Model(m) {
+  if (!m || typeof m !== "object" || m.owned_by !== "ds4.c") return null;
+  const num = (v) => (typeof v === "number" && Number.isFinite(v) ? v : null);
+  return {
+    id: String(m.id ?? "?"),
+    name: String(m.name ?? m.id ?? "?") || "?",
+    ctx: num(m.context_length),
+  };
+}
+
+function parseDs4(s) {
+  const cli = Boolean(firstLine(s["ds4-cli"]));
+  const process = rcOf(s["ds4-process-rc"]) === 0;
+  const configured = firstLine(s["ds4-configured"]) === "1";
+  if (!cli && !process && !configured) return null;
+
+  let body = null;
+  if (rcOf(s["ds4-rc"]) === 0) {
+    try {
+      body = JSON.parse((s["ds4-models"] ?? []).join("\n"));
+    } catch {
+      body = null;
+    }
+  }
+  const data = body && body.object === "list" && Array.isArray(body.data) ? body.data : null;
+  if (data === null) return { up: false }; // reachable, but not a valid model list
+  const models = data.map(parseDs4Model).filter(Boolean);
+
+  // ds4 exposes compatibility aliases (-chat, -reasoner, Flash/Pro) for the one
+  // engine loaded at startup. Group aliases by model name and context so the
+  // status bar reports the loaded model, not the number of API aliases.
+  const groups = new Map();
+  for (const m of models) {
+    const key = `${m.name}\0${m.ctx ?? ""}`;
+    if (!groups.has(key)) groups.set(key, { name: m.name, ctx: m.ctx, aliases: [] });
+    const group = groups.get(key);
+    if (!group.aliases.includes(m.id)) group.aliases.push(m.id);
+  }
+  return { up: true, models: [...groups.values()] };
+}
+
 // Script output -> { docker: null | { up, context, running: [...], stopped },
-// ollama: null | { up, models: [...] } }, or null when neither is here (or the platform
-// has no script).
+// ollama: null | { up, models: [...] }, ds4: null | { up, models: [...] } }, or null
+// when none is here (or the platform has no script).
 export function parse(platform, stdout) {
   if (!SCRIPT[platform]) return null;
   const s = sections(stdout);
-  const r = { docker: parseDocker(s), ollama: parseOllama(s) };
-  return r.docker || r.ollama ? r : null;
+  const r = { docker: parseDocker(s), ollama: parseOllama(s), ds4: parseDs4(s) };
+  return r.docker || r.ollama || r.ds4 ? r : null;
 }
 
 const NONE = "–";
@@ -235,6 +299,18 @@ function ollamaItem(o, now) {
   return { id: "ollama", icon: "ollama", text: String(n), level: "ok", tip: tip.join("\n") };
 }
 
+function ds4Item(d) {
+  const label = "DwarfStar (ds4-server)";
+  if (!d.up) return { id: "ds4", icon: "ds4", text: NONE, level: "none", tip: `${label} — not running` };
+  const n = d.models.length;
+  const tip = [n ? `${label} — ${plural(n, "model")} loaded` : `${label} — no models loaded`];
+  for (const m of d.models) {
+    const aliases = m.aliases.length > 1 ? `aliases ${m.aliases.join(", ")}` : null;
+    tip.push([m.name, m.ctx ? `ctx ${m.ctx}` : null, aliases].filter(Boolean).join(" · "));
+  }
+  return { id: "ds4", icon: "ds4", text: String(n), level: "ok", tip: tip.join("\n") };
+}
+
 // parse()'s result -> what the strip shows: { items: [{ id, icon, text, level, tip }] }
 // (level: ok, warn, or none for unreachable), or null when there is nothing to show.
 // `now` (ms) is for Ollama's unload times.
@@ -243,5 +319,6 @@ export function view(r, now = Date.now()) {
   const items = [];
   if (r.docker) items.push(dockerItem(r.docker));
   if (r.ollama) items.push(ollamaItem(r.ollama, now));
+  if (r.ds4) items.push(ds4Item(r.ds4));
   return items.length ? { items } : null;
 }

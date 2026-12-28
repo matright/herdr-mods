@@ -24,8 +24,8 @@ function item(it, t) {
     .child(div().whitespace_nowrap().text_color(color).child(it.text));
 }
 
-// The strip: d is view()'s { items } or null (nothing to show: no data yet, neither
-// runtime here, an unsupported platform). place.border: a hairline on top, as Herdr's own
+// The strip: d is view()'s { items } or null (nothing to show: no data yet, no runtime
+// here, an unsupported platform). place.border: a hairline on top, as Herdr's own
 // status bar has (false: none, as usage-limits' { border: false }).
 export function statusItem(d, t, place = {}) {
   const root = h_flex().id("root").size_full().px(6).items_center().justify_start().overflow_hidden()
