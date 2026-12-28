@@ -1,11 +1,11 @@
 # local-runtimes
 
 A status-bar item for Herdr with what runs locally: the Docker containers
-running and the Ollama models loaded, each as its logo and a count, with
-the detail on hover:
+running, the Ollama models loaded, and the DwarfStar (ds4-server) model,
+each as its logo and a count, with the detail on hover:
 
 ```
-[docker] 2   [ollama] 1
+[docker] 2   [ollama] 1   [ds4] 1
 ```
 
 ![The status row: machine-stats, then local-runtimes](preview.png)
@@ -26,7 +26,8 @@ desktop. Windows shows nothing.
   `ollama serve` not running) is dim, with `–` for the count.
 - A runtime that isn't installed isn't shown: Docker when there is no
   `docker` command; Ollama when there is no `ollama` command and nothing
-  answers on its port. Neither: the item is empty.
+  answers on its port; DwarfStar when there is no `ds4-server` process or
+  command and `DS4_HOST` is unset. None: the item is empty.
 - Hover the Docker logo for the containers, grouped by compose project:
 
   ```
@@ -54,15 +55,31 @@ desktop. Windows shows nothing.
   when the model leaves memory (`stays loaded` with `keep_alive: -1`).
   None loaded: `Ollama — no models loaded`; not answering: `Ollama — not
   running`.
+- **DwarfStar / ds4-server** (the dwarf): the loaded model reported by
+  `GET /v1/models`. ds4 exposes compatibility aliases for the same engine
+  (`-chat`, `-reasoner`, Flash/Pro), so aliases are grouped rather than
+  counted as separate loaded models. Hover for the model, context length
+  and aliases:
+
+  ```
+  DwarfStar (ds4-server) — 1 model loaded
+  Mistral 5 Nano · ctx 65536 · aliases mistral-5-nano, mistral-5-nano-chat, mistral-5-nano-reasoner
+  ```
+
+  Not answering: `DwarfStar (ds4-server) — not running`.
 - No click action.
 
 It refreshes every 10 seconds with one `sh -c` (`docker context show`,
-`docker ps -a` and a `curl` to `/api/ps`), and skips the refresh while the
-Herdr window isn't on screen (minimized, hidden, covered, another Space); it
-catches up as soon as the window shows again. A Docker engine that hangs is
-given 3 seconds at most (1 for `context show`, 2 for `ps`), Ollama 2 seconds.
-Ollama is asked at `OLLAMA_HOST` if Herdr's environment sets it, else
-`127.0.0.1:11434`, never through a proxy set in `http_proxy` / `ALL_PROXY`.
+`docker ps -a`, a `curl` to `/api/ps`, and ds4's `/v1/models` when ds4 is
+present), and skips the refresh while the Herdr window isn't on screen
+(minimized, hidden, covered, another Space); it catches up as soon as the
+window shows again. A Docker engine that hangs is given 3 seconds at most
+(1 for `context show`, 2 for `ps`), Ollama 2 seconds. The ds4 request also
+has a 2-second limit, but runs in the background so it does not extend the
+refresh's 6-second budget. Ollama is asked at `OLLAMA_HOST` if Herdr's
+environment sets it, else `127.0.0.1:11434`; ds4 uses `DS4_HOST` with the
+same host forms, else `127.0.0.1:8000`. Loopback requests never use a proxy
+set in `http_proxy` / `ALL_PROXY`.
 
 ## Install
 
@@ -78,14 +95,14 @@ otherwise (`herdr-app --help` shows it).
    ```
 
 3. Add a block to a status row of your own layout (a `layout.clone`, never
-   a shipped one). It is left-aligned and about 126 px wide at Herdr's
-   default zoom (room for two-digit counts):
+   a shipped one). It is left-aligned and about 180 px wide at Herdr's
+   default zoom (room for three runtimes and two-digit counts):
 
    ```json
    {
      "id": "local-runtimes",
      "type": "block",
-     "size": { "px": 126 },
+     "size": { "px": 180 },
      "content": { "mod": "local-runtimes", "props": { "border": false } }
    }
    ```
@@ -101,5 +118,7 @@ Remove the block from the layout and delete `mods/local-runtimes/`.
 ## License
 
 Apache License 2.0, see [LICENSE](../LICENSE). The Docker and Ollama logos
-are Simple Icons (CC0 1.0), as Herdr ships them in its `icons/`; the brands
-are their owners' trademarks.
+are Simple Icons (CC0 1.0), as Herdr ships them in its `icons/`. The
+DwarfStar logo is from the ds4 project under the MIT License; see
+`mods/local-runtimes/icons/LICENSE-ds4.txt`. The brands are their owners'
+trademarks.

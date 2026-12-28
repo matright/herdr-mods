@@ -1,8 +1,9 @@
-// local-runtimes: running Docker containers and loaded Ollama models, in the status bar.
+// local-runtimes: running Docker containers, loaded Ollama models and the ds4-server
+// model, in the status bar.
 //
-// Every 10 s, while the window is on screen, one `sh -c` asks `docker ps -a` and Ollama's
-// /api/ps; core.js reads it, ui.js draws it: each runtime's logo and its count, the detail
-// on hover. A runtime that isn't installed isn't shown. Windows: nothing is shown.
+// Every 10 s, while the window is on screen, one `sh -c` asks Docker, Ollama's /api/ps
+// and ds4's /v1/models; core.js reads it, ui.js draws it: each runtime's logo and its
+// count, the detail on hover. A runtime that isn't installed isn't shown. Windows: nothing is shown.
 
 import { View } from "gpui-kit";
 import { exec, theme, window, checking, props } from "herdr";
